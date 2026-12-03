@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
+  ArrowDown,
   Check,
   CheckCircle2,
   ExternalLink,
@@ -13,80 +14,364 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatCurrency, sanitizePhoneNumber } from "@/lib/formatters";
+import {
+  computeSweetsSummary,
+  DEFAULT_SWEETS_CONFIG,
+  EMPTY_SWEETS_SELECTION,
+  type SweetsMenuConfig,
+  type SweetsSelectionState,
+} from "@/lib/sweets";
+import { DateTimePicker } from "@/components/DateTimePicker";
 import type {
   Configuracao,
   PedidoAdicional,
   PedidoInsert,
 } from "@/types/database";
 
-const DOCES_TRADICIONAIS_PRECO = 150;
-const DOCES_TRADICIONAIS_SABORES = [
-  "Chocolate",
-  "Chocolate Branco",
-  "Coco",
-  "Casadinho",
-  "Bicho de Pé",
-] as const;
-
-const BRIGADEIROS_GOURMET_PRECO = 165;
-const BRIGADEIROS_GOURMET_SABORES = [
-  "Brigadeiro de Ninho",
-  "Brigadeiro de Chocolate",
-  "Churros",
-  "Surpresa de Uva",
-] as const;
-
-const BEM_CASADOS_OPCOES = [
-  {
-    id: "tradicional",
-    nome: "Bem-Casado Tradicional (Doce de Leite)",
-    labelCurto: "Tradicional (Doce de Leite)",
-    preco: 5.5,
-    aPartirDe: false,
-  },
-  {
-    id: "ninho_nutella_morango",
-    nome: "Bem-Casado Ninho com Nutella ou Geleia de Morango",
-    labelCurto: "Ninho com Nutella ou Geleia de Morango",
-    preco: 7,
-    aPartirDe: false,
-  },
-  {
-    id: "papel_crepom",
-    nome: "Bem-Casado Embalado no Papel Crepom",
-    labelCurto: "Embalado no papel crepom",
-    preco: 12,
-    aPartirDe: true,
-  },
-  {
-    id: "tecido",
-    nome: "Bem-Casado Embalado no Tecido",
-    labelCurto: "Embalado no tecido",
-    preco: 12,
-    aPartirDe: true,
-  },
-] as const;
-
 const FALLBACK_WHATSAPP = "5581996140784";
 
-export function SweetsOrderBuilder() {
-  // Centos
-  const [qtdTradicionais, setQtdTradicionais] = useState(0);
-  const [saboresTradicionais, setSaboresTradicionais] = useState<string[]>([]);
+interface SweetsSelectorPanelsProps {
+  config: SweetsMenuConfig;
+  selection: SweetsSelectionState;
+  onChange: React.Dispatch<React.SetStateAction<SweetsSelectionState>>;
+  compact?: boolean;
+}
 
-  const [qtdGourmet, setQtdGourmet] = useState(0);
-  const [saboresGourmet, setSaboresGourmet] = useState<string[]>([]);
-  const [comBicoEspecial, setComBicoEspecial] = useState(false);
+export function SweetsSelectorPanels({
+  config,
+  selection,
+  onChange,
+  compact = false,
+}: SweetsSelectorPanelsProps) {
+  function toggleTradicionalSabor(sabor: string) {
+    onChange((prev) => {
+      const exists = prev.saboresTradicionais.includes(sabor);
+      const nextSabores = exists
+        ? prev.saboresTradicionais.filter((s) => s !== sabor)
+        : [...prev.saboresTradicionais, sabor];
+      return {
+        ...prev,
+        qtdTradicionais: prev.qtdTradicionais === 0 ? 1 : prev.qtdTradicionais,
+        saboresTradicionais: nextSabores,
+      };
+    });
+  }
 
-  // Bem-casados (por unidade)
-  const [bemCasadosQtd, setBemCasadosQtd] = useState<Record<string, number>>({
-    tradicional: 0,
-    ninho_nutella_morango: 0,
-    papel_crepom: 0,
-    tecido: 0,
-  });
+  function toggleGourmetSabor(sabor: string) {
+    onChange((prev) => {
+      const exists = prev.saboresGourmet.includes(sabor);
+      const nextSabores = exists
+        ? prev.saboresGourmet.filter((s) => s !== sabor)
+        : [...prev.saboresGourmet, sabor];
+      return {
+        ...prev,
+        qtdGourmet: prev.qtdGourmet === 0 ? 1 : prev.qtdGourmet,
+        saboresGourmet: nextSabores,
+      };
+    });
+  }
 
-  // Dados do cliente
+  function updateBemCasado(id: string, delta: number) {
+    onChange((prev) => ({
+      ...prev,
+      bemCasadosQtd: {
+        ...prev.bemCasadosQtd,
+        [id]: Math.max(0, (prev.bemCasadosQtd[id] ?? 0) + delta),
+      },
+    }));
+  }
+
+  function setBemCasadoExact(id: string, value: string) {
+    const parsed = parseInt(value, 10);
+    onChange((prev) => ({
+      ...prev,
+      bemCasadosQtd: {
+        ...prev.bemCasadosQtd,
+        [id]: Number.isNaN(parsed) || parsed < 0 ? 0 : parsed,
+      },
+    }));
+  }
+
+  const cardClass = compact
+    ? "rounded-xl border border-[#E8DFD1] bg-white p-4 sm:p-5"
+    : "rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-7";
+
+  const headingClass = compact
+    ? "mt-0.5 font-serif text-2xl font-semibold text-[#1A2E4C]"
+    : "mt-1 font-serif text-3xl font-semibold text-[#1A2E4C]";
+
+  return (
+    <div className={compact ? "space-y-4" : "space-y-6"}>
+      {/* 1. Doces Tradicionais */}
+      <div className={cardClass}>
+        <div className="flex flex-col gap-3 border-b border-[#EFE7DB] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
+              Por cento (100 unidades)
+            </p>
+            <h3 className={headingClass}>Doces Tradicionais</h3>
+            <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#946F38]">
+              {formatCurrency(config.tradicionais.precoCento)} o cento
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 self-start sm:self-center">
+            <button
+              type="button"
+              aria-label="Diminuir centos de Doces Tradicionais"
+              onClick={() =>
+                onChange((prev) => ({
+                  ...prev,
+                  qtdTradicionais: Math.max(0, prev.qtdTradicionais - 1),
+                }))
+              }
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#DFD2BE] bg-white text-[#1A2E4C] transition hover:border-[#1A2E4C]"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <div className="w-14 text-center">
+              <span className="block font-serif text-2xl font-semibold tabular-nums text-[#1A2E4C]">
+                {selection.qtdTradicionais}
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-[#52627A]">
+                {selection.qtdTradicionais === 1 ? "cento" : "centos"}
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label="Aumentar centos de Doces Tradicionais"
+              onClick={() =>
+                onChange((prev) => ({
+                  ...prev,
+                  qtdTradicionais: prev.qtdTradicionais + 1,
+                }))
+              }
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1A2E4C] text-[#FAF6F0] transition hover:bg-[#122138]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3.5">
+          <p className="mb-2 text-xs font-medium text-[#52627A]">
+            Sabores disponíveis:
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {config.tradicionais.sabores.map((sabor) => {
+              const active = selection.saboresTradicionais.includes(sabor);
+              return (
+                <button
+                  key={sabor}
+                  type="button"
+                  onClick={() => toggleTradicionalSabor(sabor)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                    active
+                      ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
+                      : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
+                  }`}
+                >
+                  {active && <Check className="h-3 w-3 text-[#E8CFA6]" />}
+                  {sabor}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Brigadeiros Gourmet */}
+      <div className={cardClass}>
+        <div className="flex flex-col gap-3 border-b border-[#EFE7DB] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
+              Por cento (100 unidades)
+            </p>
+            <h3 className={headingClass}>Brigadeiros Gourmet</h3>
+            <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#946F38]">
+              {formatCurrency(config.gourmet.precoCento)} o cento
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 self-start sm:self-center">
+            <button
+              type="button"
+              aria-label="Diminuir centos de Brigadeiros Gourmet"
+              onClick={() =>
+                onChange((prev) => ({
+                  ...prev,
+                  qtdGourmet: Math.max(0, prev.qtdGourmet - 1),
+                }))
+              }
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#DFD2BE] bg-white text-[#1A2E4C] transition hover:border-[#1A2E4C]"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <div className="w-14 text-center">
+              <span className="block font-serif text-2xl font-semibold tabular-nums text-[#1A2E4C]">
+                {selection.qtdGourmet}
+              </span>
+              <span className="text-[10px] uppercase tracking-wider text-[#52627A]">
+                {selection.qtdGourmet === 1 ? "cento" : "centos"}
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label="Aumentar centos de Brigadeiros Gourmet"
+              onClick={() =>
+                onChange((prev) => ({
+                  ...prev,
+                  qtdGourmet: prev.qtdGourmet + 1,
+                }))
+              }
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1A2E4C] text-[#FAF6F0] transition hover:bg-[#122138]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3.5 space-y-3.5">
+          <div>
+            <p className="mb-2 text-xs font-medium text-[#52627A]">
+              Sabores gourmet:
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {config.gourmet.sabores.map((sabor) => {
+                const active = selection.saboresGourmet.includes(sabor);
+                return (
+                  <button
+                    key={sabor}
+                    type="button"
+                    onClick={() => toggleGourmetSabor(sabor)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      active
+                        ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
+                        : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
+                    }`}
+                  >
+                    {active && <Check className="h-3 w-3 text-[#E8CFA6]" />}
+                    {sabor}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChange((prev) => ({
+                ...prev,
+                qtdGourmet: prev.qtdGourmet === 0 ? 1 : prev.qtdGourmet,
+                comBicoEspecial: !prev.comBicoEspecial,
+              }))
+            }
+            className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
+              selection.comBicoEspecial
+                ? "border-[#1A2E4C] bg-[#FAF6F0]"
+                : "border-[#E8DFD1] bg-white hover:border-[#C59B5F]"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                  selection.comBicoEspecial
+                    ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
+                    : "border-[#CFC1AC]"
+                }`}
+              >
+                {selection.comBicoEspecial && <Check className="h-2.5 w-2.5" />}
+              </span>
+              <span className="text-xs font-semibold text-[#1A2E4C]">
+                Opcional: {config.gourmet.opcionalBicoTexto}
+              </span>
+            </div>
+            <span className="shrink-0 rounded-full border border-[#DFC79F] bg-[#FAF3E6] px-2 py-0.5 text-[10px] font-semibold text-[#946F38]">
+              Taxa adicional
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Bem-Casados */}
+      <div className={cardClass}>
+        <div className="border-b border-[#EFE7DB] pb-3.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
+            Por unidade • Aniversários, Casamentos e Maternidades
+          </p>
+          <h3 className={headingClass}>Bem-Casados</h3>
+        </div>
+
+        <div className="divide-y divide-[#EFE7DB]">
+          {config.bemCasados.map((opt) => {
+            const qty = selection.bemCasadosQtd[opt.id] ?? 0;
+            return (
+              <div
+                key={opt.id}
+                className="flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="text-xs font-semibold text-[#1A2E4C] sm:text-sm">
+                    {opt.labelCurto}
+                  </p>
+                  <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#946F38]">
+                    {opt.aPartirDe ? "A partir de " : ""}
+                    {formatCurrency(opt.preco)} cada
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => updateBemCasado(opt.id, -5)}
+                    className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1 text-xs font-semibold text-[#52627A] hover:border-[#1A2E4C] hover:text-[#1A2E4C]"
+                  >
+                    -5
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    aria-label={`Quantidade de ${opt.labelCurto}`}
+                    value={qty}
+                    onChange={(e) => setBemCasadoExact(opt.id, e.target.value)}
+                    className="w-14 rounded-lg border border-[#E2D7C6] bg-white py-1 text-center text-sm font-semibold tabular-nums text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => updateBemCasado(opt.id, 5)}
+                    className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1 text-xs font-semibold text-[#1A2E4C] hover:border-[#1A2E4C]"
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateBemCasado(opt.id, 10)}
+                    className="rounded-lg bg-[#1A2E4C] px-2.5 py-1 text-xs font-semibold text-[#FAF6F0] hover:bg-[#122138]"
+                  >
+                    +10
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SweetsOrderBuilderProps {
+  sweetsConfig?: SweetsMenuConfig;
+}
+
+export function SweetsOrderBuilder({
+  sweetsConfig = DEFAULT_SWEETS_CONFIG,
+}: SweetsOrderBuilderProps) {
+  const [selection, setSelection] = useState<SweetsSelectionState>(
+    EMPTY_SWEETS_SELECTION
+  );
+
   const [clienteNome, setClienteNome] = useState("");
   const [dataEntrega, setDataEntrega] = useState("");
   const [observacoes, setObservacoes] = useState("");
@@ -98,104 +383,15 @@ export function SweetsOrderBuilder() {
     messagePreview: string;
   } | null>(null);
 
-  function toggleSabor(
-    sabor: string,
-    setter: React.Dispatch<React.SetStateAction<string[]>>
-  ) {
-    setter((prev) =>
-      prev.includes(sabor) ? prev.filter((s) => s !== sabor) : [...prev, sabor]
-    );
-  }
-
-  function updateBemCasado(id: string, delta: number) {
-    setBemCasadosQtd((prev) => ({
-      ...prev,
-      [id]: Math.max(0, (prev[id] ?? 0) + delta),
-    }));
-  }
-
-  function setBemCasadoExact(id: string, value: string) {
-    const parsed = parseInt(value, 10);
-    setBemCasadosQtd((prev) => ({
-      ...prev,
-      [id]: Number.isNaN(parsed) || parsed < 0 ? 0 : parsed,
-    }));
-  }
-
-  const summary = useMemo(() => {
-    const lines: { label: string; detail?: string; subtotal: number; aPartirDe?: boolean }[] = [];
-    let temSobConsulta = false;
-
-    if (qtdTradicionais > 0) {
-      lines.push({
-        label: `${qtdTradicionais} cento(s) — Doces Tradicionais`,
-        detail:
-          saboresTradicionais.length > 0
-            ? `Sabores: ${saboresTradicionais.join(", ")}`
-            : "Sabores a definir",
-        subtotal: qtdTradicionais * DOCES_TRADICIONAIS_PRECO,
-      });
-    }
-
-    if (qtdGourmet > 0) {
-      lines.push({
-        label: `${qtdGourmet} cento(s) — Brigadeiros Gourmet`,
-        detail:
-          saboresGourmet.length > 0
-            ? `Sabores: ${saboresGourmet.join(", ")}`
-            : "Sabores a definir",
-        subtotal: qtdGourmet * BRIGADEIROS_GOURMET_PRECO,
-      });
-
-      if (comBicoEspecial) {
-        temSobConsulta = true;
-      }
-    }
-
-    for (const opt of BEM_CASADOS_OPCOES) {
-      const qty = bemCasadosQtd[opt.id] ?? 0;
-      if (qty > 0) {
-        if (opt.aPartirDe) temSobConsulta = true;
-        lines.push({
-          label: `${qty}x ${opt.nome}`,
-          detail: `${opt.aPartirDe ? "A partir de " : ""}${formatCurrency(opt.preco)} cada`,
-          subtotal: qty * opt.preco,
-          aPartirDe: opt.aPartirDe,
-        });
-      }
-    }
-
-    const total = lines.reduce((acc, l) => acc + l.subtotal, 0);
-
-    return {
-      lines,
-      total,
-      hasItems: lines.length > 0,
-      temSobConsulta,
-    };
-  }, [
-    qtdTradicionais,
-    saboresTradicionais,
-    qtdGourmet,
-    saboresGourmet,
-    comBicoEspecial,
-    bemCasadosQtd,
-  ]);
+  const summary = useMemo(
+    () => computeSweetsSummary(selection, sweetsConfig),
+    [selection, sweetsConfig]
+  );
 
   function resetForm() {
     setCompleted(null);
     setSubmitError(null);
-    setQtdTradicionais(0);
-    setSaboresTradicionais([]);
-    setQtdGourmet(0);
-    setSaboresGourmet([]);
-    setComBicoEspecial(false);
-    setBemCasadosQtd({
-      tradicional: 0,
-      ninho_nutella_morango: 0,
-      papel_crepom: 0,
-      tecido: 0,
-    });
+    setSelection(EMPTY_SWEETS_SELECTION);
     setClienteNome("");
     setDataEntrega("");
     setObservacoes("");
@@ -213,7 +409,7 @@ export function SweetsOrderBuilder() {
     }
 
     if (!clienteNome.trim() || !dataEntrega.trim()) {
-      setSubmitError("Informe seu nome e a data/horário desejados.");
+      setSubmitError("Informe seu nome e a data desejada para a encomenda.");
       return;
     }
 
@@ -226,9 +422,9 @@ export function SweetsOrderBuilder() {
         tipo_cobranca: l.aPartirDe ? "sob_consulta" : "fixo",
       }));
 
-      if (qtdGourmet > 0 && comBicoEspecial) {
+      if (selection.qtdGourmet > 0 && selection.comBicoEspecial) {
         adicionaisPayload.push({
-          nome: "Aplicação de Nutella ou Doce de Leite no bico (Taxa adicional)",
+          nome: `${sweetsConfig.gourmet.opcionalBicoTexto} (Taxa adicional)`,
           preco: 0,
           tipo_cobranca: "sob_consulta",
         });
@@ -245,8 +441,8 @@ export function SweetsOrderBuilder() {
         sabor: saborResumo,
         categoria_sabor: "Doces Gourmet",
         cobertura:
-          qtdGourmet > 0 && comBicoEspecial
-            ? "Aplicação de Nutella ou Doce de Leite no bico (Taxa adicional)"
+          selection.qtdGourmet > 0 && selection.comBicoEspecial
+            ? `${sweetsConfig.gourmet.opcionalBicoTexto} (Taxa adicional)`
             : "Padrão do Ateliê",
         adicionais: adicionaisPayload,
         observacoes: observacoes.trim(),
@@ -289,8 +485,8 @@ export function SweetsOrderBuilder() {
       message += `*Data desejada:* ${dataEntrega.trim()}\n\n`;
       message += `*Itens selecionados:*\n${itemsBullets}\n`;
 
-      if (qtdGourmet > 0 && comBicoEspecial) {
-        message += `• *Opcional:* Aplicação de Nutella ou Doce de Leite no bico (Taxa adicional)\n`;
+      if (selection.qtdGourmet > 0 && selection.comBicoEspecial) {
+        message += `• *Opcional:* ${sweetsConfig.gourmet.opcionalBicoTexto} (Taxa adicional)\n`;
       }
 
       if (observacoes.trim()) {
@@ -371,426 +567,197 @@ export function SweetsOrderBuilder() {
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="animate-step-in grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start"
-    >
-      {/* Left Column: Sweets Menu */}
-      <div className="space-y-6 lg:col-span-8">
-        {/* 1. Doces Tradicionais */}
-        <div className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-7">
-          <div className="flex flex-col gap-4 border-b border-[#EFE7DB] pb-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
-                Por cento (100 unidades)
-              </p>
-              <h2 className="mt-1 font-serif text-3xl font-semibold text-[#1A2E4C]">
-                Doces Tradicionais
-              </h2>
-              <p className="mt-1 text-sm font-semibold tabular-nums text-[#946F38]">
-                {formatCurrency(DOCES_TRADICIONAIS_PRECO)} o cento
-              </p>
-            </div>
+    <>
+      <form
+        onSubmit={handleSubmit}
+        className="animate-step-in grid grid-cols-1 gap-8 pb-20 lg:grid-cols-12 lg:items-start lg:pb-0"
+      >
+        {/* Left Column: Sweets Menu + Customer Form */}
+        <div className="space-y-6 lg:col-span-8">
+          <SweetsSelectorPanels
+            config={sweetsConfig}
+            selection={selection}
+            onChange={setSelection}
+          />
 
-            <div className="flex items-center gap-3 self-start sm:self-center">
-              <button
-                type="button"
-                aria-label="Diminuir centos de Doces Tradicionais"
-                onClick={() => setQtdTradicionais((q) => Math.max(0, q - 1))}
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-[#DFD2BE] bg-white text-[#1A2E4C] transition hover:border-[#1A2E4C]"
-              >
-                <Minus className="h-4 w-4" />
-              </button>
-              <div className="w-16 text-center">
-                <span className="block font-serif text-2xl font-semibold tabular-nums text-[#1A2E4C]">
-                  {qtdTradicionais}
-                </span>
-                <span className="text-[10px] uppercase tracking-wider text-[#52627A]">
-                  {qtdTradicionais === 1 ? "cento" : "centos"}
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="Aumentar centos de Doces Tradicionais"
-                onClick={() => setQtdTradicionais((q) => q + 1)}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1A2E4C] text-[#FAF6F0] transition hover:bg-[#122138]"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-4">
-            <p className="mb-2.5 text-xs font-medium text-[#52627A]">
-              Sabores disponíveis (selecione os desejados):
+          {/* Dados do Cliente */}
+          <div
+            id="doces-finalizar"
+            className="scroll-mt-24 rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-7"
+          >
+            <h3 className="font-serif text-2xl font-semibold text-[#1A2E4C]">
+              Dados da encomenda
+            </h3>
+            <p className="mt-1 text-xs text-[#52627A]">
+              Preencha para registrarmos seu pedido e abrir o WhatsApp com a
+              mensagem pronta.
             </p>
-            <div className="flex flex-wrap gap-2">
-              {DOCES_TRADICIONAIS_SABORES.map((sabor) => {
-                const active = saboresTradicionais.includes(sabor);
-                return (
-                  <button
-                    key={sabor}
-                    type="button"
-                    onClick={() => {
-                      if (qtdTradicionais === 0) setQtdTradicionais(1);
-                      toggleSabor(sabor, setSaboresTradicionais);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
-                      active
-                        ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
-                        : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
-                    }`}
-                  >
-                    {active && <Check className="h-3 w-3 text-[#E8CFA6]" />}
-                    {sabor}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
 
-        {/* 2. Brigadeiros Gourmet */}
-        <div className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-7">
-          <div className="flex flex-col gap-4 border-b border-[#EFE7DB] pb-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
-                Por cento (100 unidades)
-              </p>
-              <h2 className="mt-1 font-serif text-3xl font-semibold text-[#1A2E4C]">
-                Brigadeiros Gourmet
-              </h2>
-              <p className="mt-1 text-sm font-semibold tabular-nums text-[#946F38]">
-                {formatCurrency(BRIGADEIROS_GOURMET_PRECO)} o cento
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3 self-start sm:self-center">
-              <button
-                type="button"
-                aria-label="Diminuir centos de Brigadeiros Gourmet"
-                onClick={() => setQtdGourmet((q) => Math.max(0, q - 1))}
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-[#DFD2BE] bg-white text-[#1A2E4C] transition hover:border-[#1A2E4C]"
-              >
-                <Minus className="h-4 w-4" />
-              </button>
-              <div className="w-16 text-center">
-                <span className="block font-serif text-2xl font-semibold tabular-nums text-[#1A2E4C]">
-                  {qtdGourmet}
-                </span>
-                <span className="text-[10px] uppercase tracking-wider text-[#52627A]">
-                  {qtdGourmet === 1 ? "cento" : "centos"}
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="Aumentar centos de Brigadeiros Gourmet"
-                onClick={() => setQtdGourmet((q) => q + 1)}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1A2E4C] text-[#FAF6F0] transition hover:bg-[#122138]"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-4 space-y-4">
-            <div>
-              <p className="mb-2.5 text-xs font-medium text-[#52627A]">
-                Sabores disponíveis (selecione os desejados):
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {BRIGADEIROS_GOURMET_SABORES.map((sabor) => {
-                  const active = saboresGourmet.includes(sabor);
-                  return (
-                    <button
-                      key={sabor}
-                      type="button"
-                      onClick={() => {
-                        if (qtdGourmet === 0) setQtdGourmet(1);
-                        toggleSabor(sabor, setSaboresGourmet);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
-                          : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
-                      }`}
-                    >
-                      {active && <Check className="h-3 w-3 text-[#E8CFA6]" />}
-                      {sabor}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (qtdGourmet === 0) setQtdGourmet(1);
-                setComBicoEspecial((prev) => !prev);
-              }}
-              className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                comBicoEspecial
-                  ? "border-[#1A2E4C] bg-[#FAF6F0]"
-                  : "border-[#E8DFD1] bg-white hover:border-[#C59B5F]"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <span
-                  className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border ${
-                    comBicoEspecial
-                      ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
-                      : "border-[#CFC1AC]"
-                  }`}
+            <div className="mt-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="doces-cliente"
+                  className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]"
                 >
-                  {comBicoEspecial && <Check className="h-3 w-3" />}
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-[#1A2E4C] sm:text-sm">
-                    Opcional: Aplicação de Nutella ou Doce de Leite no bico
-                  </p>
-                  <p className="text-[11px] text-[#52627A]">
-                    Acabamento especial nos brigadeiros gourmet
-                  </p>
-                </div>
+                  Seu nome *
+                </label>
+                <input
+                  id="doces-cliente"
+                  type="text"
+                  required
+                  value={clienteNome}
+                  onChange={(e) => setClienteNome(e.target.value)}
+                  placeholder="Ex.: Maria Oliveira"
+                  className="w-full rounded-xl border border-[#E2D7C6] bg-white px-4 py-3 text-sm text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
+                />
               </div>
-              <span className="shrink-0 rounded-full border border-[#DFC79F] bg-[#FAF3E6] px-2.5 py-0.5 text-[11px] font-semibold text-[#946F38]">
-                Taxa adicional
-              </span>
-            </button>
-          </div>
-        </div>
 
-        {/* 3. Bem-Casados */}
-        <div className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-7">
-          <div className="border-b border-[#EFE7DB] pb-5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
-              Por unidade • Aniversários, Casamentos e Maternidades
-            </p>
-            <h2 className="mt-1 font-serif text-3xl font-semibold text-[#1A2E4C]">
-              Bem-Casados
-            </h2>
-          </div>
+              <DateTimePicker
+                idPrefix="doces"
+                onChangeFormatted={setDataEntrega}
+              />
 
-          <div className="divide-y divide-[#EFE7DB]">
-            {BEM_CASADOS_OPCOES.map((opt) => {
-              const qty = bemCasadosQtd[opt.id] ?? 0;
-              return (
-                <div
-                  key={opt.id}
-                  className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+              <div>
+                <label
+                  htmlFor="doces-obs"
+                  className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]"
                 >
-                  <div>
-                    <p className="text-sm font-semibold text-[#1A2E4C]">
-                      {opt.labelCurto}
-                    </p>
-                    <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#946F38]">
-                      {opt.aPartirDe ? "A partir de " : ""}
-                      {formatCurrency(opt.preco)} cada
-                    </p>
-                  </div>
+                  Observações (cores da embalagem, tema do evento, divisão dos
+                  sabores)
+                </label>
+                <textarea
+                  id="doces-obs"
+                  rows={3}
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Ex.: Fita azul bebê para maternidade, metade casadinho e metade chocolate..."
+                  className="w-full rounded-xl border border-[#E2D7C6] bg-white px-4 py-3 text-sm text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
+                />
+              </div>
+            </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => updateBemCasado(opt.id, -5)}
-                      className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#52627A] hover:border-[#1A2E4C] hover:text-[#1A2E4C]"
-                    >
-                      -5
-                    </button>
-                    <input
-                      type="number"
-                      min={0}
-                      aria-label={`Quantidade de ${opt.labelCurto}`}
-                      value={qty}
-                      onChange={(e) => setBemCasadoExact(opt.id, e.target.value)}
-                      className="w-16 rounded-lg border border-[#E2D7C6] bg-white py-1.5 text-center text-sm font-semibold tabular-nums text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => updateBemCasado(opt.id, 5)}
-                      className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1A2E4C] hover:border-[#1A2E4C]"
-                    >
-                      +5
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateBemCasado(opt.id, 10)}
-                      className="rounded-lg bg-[#1A2E4C] px-2.5 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:bg-[#122138]"
-                    >
-                      +10
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {submitError && (
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
+            <div className="mt-6 flex justify-end">
+              <button
+                type="submit"
+                disabled={submitting || !summary.hasItems}
+                className="inline-flex w-full items-center justify-center gap-2.5 rounded-full bg-[#1A2E4C] px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF6F0] transition hover:bg-[#122138] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin text-[#E8CFA6]" />
+                    Registrando pedido…
+                  </>
+                ) : (
+                  <>
+                    <MessageCircle className="h-4 w-4 text-[#E8CFA6]" />
+                    Enviar Pedido para o WhatsApp
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* 4. Dados do Cliente */}
-        <div className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-7">
-          <h3 className="font-serif text-2xl font-semibold text-[#1A2E4C]">
-            Dados da encomenda
-          </h3>
-          <p className="mt-1 text-xs text-[#52627A]">
-            Preencha para registrarmos seu pedido e abrir o WhatsApp com a
-            mensagem pronta.
-          </p>
-
-          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="doces-cliente"
-                className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]"
-              >
-                Seu nome *
-              </label>
-              <input
-                id="doces-cliente"
-                type="text"
-                required
-                value={clienteNome}
-                onChange={(e) => setClienteNome(e.target.value)}
-                placeholder="Ex.: Maria Oliveira"
-                className="w-full rounded-xl border border-[#E2D7C6] bg-white px-4 py-3 text-sm text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
-              />
+        {/* Right Column: Live Receipt */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-24">
+          <div className="overflow-hidden rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] shadow-atelier">
+            <div className="border-b border-[#EFE7DB] px-6 py-5">
+              <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#946F38]">
+                Comanda de Doces
+              </p>
+              <h3 className="mt-1 font-serif text-2xl font-semibold text-[#1A2E4C]">
+                Resumo do Pedido
+              </h3>
             </div>
 
-            <div>
-              <label
-                htmlFor="doces-data"
-                className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]"
-              >
-                Data e horário desejados *
-              </label>
-              <input
-                id="doces-data"
-                type="text"
-                required
-                value={dataEntrega}
-                onChange={(e) => setDataEntrega(e.target.value)}
-                placeholder="Ex.: Sábado, 14/06 às 16h"
-                className="w-full rounded-xl border border-[#E2D7C6] bg-white px-4 py-3 text-sm text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="doces-obs"
-                className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]"
-              >
-                Observações (cores da embalagem, tema do evento, divisão dos
-                sabores)
-              </label>
-              <textarea
-                id="doces-obs"
-                rows={3}
-                value={observacoes}
-                onChange={(e) => setObservacoes(e.target.value)}
-                placeholder="Ex.: Fita azul bebê para maternidade, metade casadinho e metade chocolate..."
-                className="w-full rounded-xl border border-[#E2D7C6] bg-white px-4 py-3 text-sm text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
-              />
-            </div>
-          </div>
-
-          {submitError && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{submitError}</span>
-            </div>
-          )}
-
-          <div className="mt-6 flex justify-end">
-            <button
-              type="submit"
-              disabled={submitting || !summary.hasItems}
-              className="inline-flex w-full items-center justify-center gap-2.5 rounded-full bg-[#1A2E4C] px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#FAF6F0] transition hover:bg-[#122138] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin text-[#E8CFA6]" />
-                  Registrando pedido…
-                </>
+            <div className="px-6 py-4">
+              {!summary.hasItems ? (
+                <p className="py-4 text-center text-xs text-[#52627A]">
+                  Escolha a quantidade de centos ou bem-casados ao lado para ver
+                  o resumo em tempo real.
+                </p>
               ) : (
-                <>
-                  <MessageCircle className="h-4 w-4 text-[#E8CFA6]" />
-                  Enviar Pedido para o WhatsApp
-                </>
+                <ul className="divide-y divide-dashed divide-[#EAE0D0] text-xs">
+                  {summary.lines.map((line) => (
+                    <li key={line.label} className="py-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-semibold text-[#1A2E4C]">
+                          {line.label}
+                        </span>
+                        <span className="shrink-0 font-semibold tabular-nums text-[#1A2E4C]">
+                          {formatCurrency(line.subtotal)}
+                        </span>
+                      </div>
+                      {line.detail && (
+                        <p className="mt-0.5 text-[11px] text-[#52627A]">
+                          {line.detail}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                  {selection.qtdGourmet > 0 && selection.comBicoEspecial && (
+                    <li className="flex items-baseline justify-between gap-2 py-3">
+                      <span className="text-[#1A2E4C]">
+                        {sweetsConfig.gourmet.opcionalBicoTexto}
+                      </span>
+                      <span className="shrink-0 font-semibold text-[#946F38]">
+                        Taxa adicional
+                      </span>
+                    </li>
+                  )}
+                </ul>
               )}
-            </button>
+            </div>
+
+            <div className="bg-[#1A2E4C] px-6 py-5 text-[#FAF6F0]">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-[0.16em] text-[#FAF6F0]/75">
+                  Valor estimado
+                </span>
+                <span className="font-serif text-3xl font-semibold tabular-nums text-[#FAF6F0]">
+                  {formatCurrency(summary.total)}
+                </span>
+              </div>
+              {summary.temSobConsulta && (
+                <p className="mt-2.5 border-t border-[#FAF6F0]/15 pt-2.5 text-[11px] leading-relaxed text-[#E8CFA6]">
+                  + Itens com taxa adicional ou valor &ldquo;a partir de&rdquo;
+                  a confirmar no WhatsApp.
+                </p>
+              )}
+            </div>
           </div>
+        </aside>
+      </form>
+
+      {/* Mobile Sticky Bottom Bar for Doces */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E8DFD1] bg-[#FFFDF9]/95 px-4 py-3 shadow-lg backdrop-blur-md lg:hidden">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#946F38]">
+              Doces • Estimado
+              {summary.temSobConsulta ? " + taxa" : ""}
+            </p>
+            <p className="font-serif text-2xl font-semibold leading-none tabular-nums text-[#1A2E4C]">
+              {formatCurrency(summary.total)}
+            </p>
+          </div>
+
+          <a
+            href="#doces-finalizar"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#1A2E4C] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#FAF6F0] transition hover:bg-[#122138]"
+          >
+            Finalizar
+            <ArrowDown className="h-3.5 w-3.5 text-[#E8CFA6]" />
+          </a>
         </div>
       </div>
-
-      {/* Right Column: Live Receipt */}
-      <aside className="lg:col-span-4 lg:sticky lg:top-24">
-        <div className="overflow-hidden rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] shadow-atelier">
-          <div className="border-b border-[#EFE7DB] px-6 py-5">
-            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#946F38]">
-              Comanda de Doces
-            </p>
-            <h3 className="mt-1 font-serif text-2xl font-semibold text-[#1A2E4C]">
-              Resumo do Pedido
-            </h3>
-          </div>
-
-          <div className="px-6 py-4">
-            {!summary.hasItems ? (
-              <p className="py-4 text-center text-xs text-[#52627A]">
-                Escolha a quantidade de centos ou bem-casados ao lado para ver o
-                resumo em tempo real.
-              </p>
-            ) : (
-              <ul className="divide-y divide-dashed divide-[#EAE0D0] text-xs">
-                {summary.lines.map((line) => (
-                  <li key={line.label} className="py-3">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-semibold text-[#1A2E4C]">
-                        {line.label}
-                      </span>
-                      <span className="shrink-0 font-semibold tabular-nums text-[#1A2E4C]">
-                        {formatCurrency(line.subtotal)}
-                      </span>
-                    </div>
-                    {line.detail && (
-                      <p className="mt-0.5 text-[11px] text-[#52627A]">
-                        {line.detail}
-                      </p>
-                    )}
-                  </li>
-                ))}
-                {qtdGourmet > 0 && comBicoEspecial && (
-                  <li className="flex items-baseline justify-between gap-2 py-3">
-                    <span className="text-[#1A2E4C]">
-                      Aplicação Nutella / Doce de Leite no bico
-                    </span>
-                    <span className="shrink-0 font-semibold text-[#946F38]">
-                      Taxa adicional
-                    </span>
-                  </li>
-                )}
-              </ul>
-            )}
-          </div>
-
-          <div className="bg-[#1A2E4C] px-6 py-5 text-[#FAF6F0]">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[11px] uppercase tracking-[0.16em] text-[#FAF6F0]/75">
-                Valor estimado
-              </span>
-              <span className="font-serif text-3xl font-semibold tabular-nums text-[#FAF6F0]">
-                {formatCurrency(summary.total)}
-              </span>
-            </div>
-            {summary.temSobConsulta && (
-              <p className="mt-2.5 border-t border-[#FAF6F0]/15 pt-2.5 text-[11px] leading-relaxed text-[#E8CFA6]">
-                + Itens com taxa adicional ou valor &ldquo;a partir de&rdquo; a
-                confirmar no WhatsApp.
-              </p>
-            )}
-          </div>
-        </div>
-      </aside>
-    </form>
+    </>
   );
 }

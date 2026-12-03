@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { formatTipoCobrancaBadge } from "@/lib/formatters";
+import { SweetsCatalogEditor } from "@/components/admin/SweetsCatalogEditor";
 import {
   CATEGORIAS_CATALOGO,
   SUBCATEGORIAS_SABOR,
@@ -36,8 +37,9 @@ export function CatalogTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedCategory, setSelectedCategory] =
-    useState<CategoriaCatalogo>("sabor");
+  const [selectedCategory, setSelectedCategory] = useState<
+    CategoriaCatalogo | "doces"
+  >("sabor");
 
   // Modal / Form state
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -114,17 +116,19 @@ export function CatalogTab() {
   );
 
   function openNewForm() {
+    const activeCat: CategoriaCatalogo =
+      selectedCategory === "doces" ? "sabor" : selectedCategory;
     const nextOrder =
       filteredItems.reduce((max, i) => Math.max(max, i.ordem), 0) + 1;
 
     setEditingId(null);
     setFormState({
-      categoria: selectedCategory,
-      subcategoria: selectedCategory === "sabor" ? "Tradicional" : null,
+      categoria: activeCat,
+      subcategoria: activeCat === "sabor" ? "Tradicional" : null,
       nome: "",
       descricao: "",
-      preco: selectedCategory === "sabor" ? 100 : 0,
-      tipo_cobranca: DEFAULT_TIPO_BY_CATEGORY[selectedCategory],
+      preco: activeCat === "sabor" ? 100 : 0,
+      tipo_cobranca: DEFAULT_TIPO_BY_CATEGORY[activeCat],
       ativo: true,
       ordem: nextOrder,
     });
@@ -284,17 +288,38 @@ export function CatalogTab() {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory("doces");
+              setIsFormOpen(false);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              selectedCategory === "doces"
+                ? "bg-[#1A2E4C] text-[#FAF6F0]"
+                : "bg-[#FAF6F0] text-[#4A5B75] hover:bg-[#EFE3CE]/60 hover:text-[#1A2E4C]"
+            }`}
+          >
+            Doces & Bem-Casados
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewForm}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1A2E4C] px-4 py-2.5 text-xs font-semibold text-[#FAF6F0] shadow-xs transition hover:bg-[#13223A]"
-        >
-          <Plus className="h-4 w-4 text-[#C59B5F]" />
-          Adicionar item
-        </button>
+        {selectedCategory !== "doces" && (
+          <button
+            type="button"
+            onClick={openNewForm}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1A2E4C] px-4 py-2.5 text-xs font-semibold text-[#FAF6F0] shadow-xs transition hover:bg-[#13223A]"
+          >
+            <Plus className="h-4 w-4 text-[#C59B5F]" />
+            Adicionar item
+          </button>
+        )}
       </div>
+
+      {selectedCategory === "doces" ? (
+        <SweetsCatalogEditor />
+      ) : (
+        <>
 
       {error && (
         <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
@@ -635,6 +660,8 @@ export function CatalogTab() {
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

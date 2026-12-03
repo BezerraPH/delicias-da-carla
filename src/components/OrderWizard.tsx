@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronUp,
   ExternalLink,
   Loader2,
@@ -14,6 +16,7 @@ import {
   Quote,
   RefreshCw,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
@@ -31,7 +34,20 @@ import {
   VITRINE_DEPOIMENTOS_KEY,
   VITRINE_FOTOS_KEY,
 } from "@/lib/vitrine";
-import { SweetsOrderBuilder } from "@/components/SweetsOrderBuilder";
+import {
+  CARDAPIO_DOCES_KEY,
+  computeSweetsSummary,
+  DEFAULT_SWEETS_CONFIG,
+  EMPTY_SWEETS_SELECTION,
+  parseSweetsFromConfigs,
+  type SweetsMenuConfig,
+  type SweetsSelectionState,
+} from "@/lib/sweets";
+import {
+  SweetsOrderBuilder,
+  SweetsSelectorPanels,
+} from "@/components/SweetsOrderBuilder";
+import { DateTimePicker } from "@/components/DateTimePicker";
 import type {
   Configuracao,
   OpcaoCatalogo,
@@ -49,10 +65,10 @@ const QUICK_WEIGHTS = [
 ] as const;
 
 const STEPS = [
-  { id: 1, num: "01", title: "Produto & Peso", short: "Produto" },
+  { id: 1, num: "01", title: "Peso", short: "Peso" },
   { id: 2, num: "02", title: "Massa", short: "Massa" },
   { id: 3, num: "03", title: "Recheio", short: "Recheio" },
-  { id: 4, num: "04", title: "Acabamento", short: "Adicionais" },
+  { id: 4, num: "04", title: "Extras & Doces", short: "Extras" },
   { id: 5, num: "05", title: "Finalizar", short: "Enviar" },
 ] as const;
 
@@ -68,6 +84,9 @@ function getSubcategoriaOrder(sub: string): number {
 export function OrderWizard() {
   const [catalog, setCatalog] = useState<OpcaoCatalogo[]>([]);
   const [vitrine, setVitrine] = useState<VitrineConfig>(EMPTY_VITRINE);
+  const [sweetsConfig, setSweetsConfig] = useState<SweetsMenuConfig>(
+    DEFAULT_SWEETS_CONFIG
+  );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -83,6 +102,10 @@ export function OrderWizard() {
   const [selectedCoberturaId, setSelectedCoberturaId] = useState<string>("");
   const [selectedAdicionaisIds, setSelectedAdicionaisIds] = useState<string[]>(
     []
+  );
+  const [showComboSweets, setShowComboSweets] = useState(false);
+  const [comboSweets, setComboSweets] = useState<SweetsSelectionState>(
+    EMPTY_SWEETS_SELECTION
   );
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
 
@@ -104,12 +127,13 @@ export function OrderWizard() {
       return {
         items: [] as OpcaoCatalogo[],
         vitrine: EMPTY_VITRINE,
+        sweetsConfig: DEFAULT_SWEETS_CONFIG,
         error:
           "Configure as variáveis NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY para carregar o cardápio.",
       };
     }
 
-    const [catalogRes, vitrineRes] = await Promise.all([
+    const [catalogRes, configRes] = await Promise.all([
       supabase
         .from("opcoes_catalogo")
         .select("*")
@@ -119,13 +143,18 @@ export function OrderWizard() {
       supabase
         .from("configuracoes")
         .select("chave, valor")
-        .in("chave", [VITRINE_FOTOS_KEY, VITRINE_DEPOIMENTOS_KEY]),
+        .in("chave", [
+          VITRINE_FOTOS_KEY,
+          VITRINE_DEPOIMENTOS_KEY,
+          CARDAPIO_DOCES_KEY,
+        ]),
     ]);
 
     if (catalogRes.error) {
       return {
         items: [] as OpcaoCatalogo[],
         vitrine: EMPTY_VITRINE,
+        sweetsConfig: DEFAULT_SWEETS_CONFIG,
         error:
           "Não foi possível carregar o cardápio agora. Verifique sua conexão e tente novamente.",
       };
@@ -137,16 +166,25 @@ export function OrderWizard() {
       ordem: Number(item.ordem) || 0,
     })) as OpcaoCatalogo[];
 
-    const parsedVitrine = parseVitrineFromConfigs(
-      (vitrineRes.data ?? []) as Pick<Configuracao, "chave" | "valor">[]
-    );
+    const cfgRows = (configRes.data ?? []) as Pick<
+      Configuracao,
+      "chave" | "valor"
+    >[];
+    const parsedVitrine = parseVitrineFromConfigs(cfgRows);
+    const parsedSweets = parseSweetsFromConfigs(cfgRows);
 
-    return { items, vitrine: parsedVitrine, error: null as string | null };
+    return {
+      items,
+      vitrine: parsedVitrine,
+      sweetsConfig: parsedSweets,
+      error: null as string | null,
+    };
   }
 
   function applyInitialResult(result: {
     items: OpcaoCatalogo[];
     vitrine: VitrineConfig;
+    sweetsConfig: SweetsMenuConfig;
     error: string | null;
   }) {
     if (result.error) {
@@ -157,6 +195,7 @@ export function OrderWizard() {
 
     setCatalog(result.items);
     setVitrine(result.vitrine);
+    setSweetsConfig(result.sweetsConfig);
 
     const allProdutos = result.items.filter((i) => i.categoria === "produto");
     const tortasOnly = allProdutos.filter(
@@ -282,6 +321,11 @@ export function OrderWizard() {
     );
   }, [sabores, saborSearch, saborLinhaFilter]);
 
+  const comboSweetsSummary = useMemo(
+    () => computeSweetsSummary(comboSweets, sweetsConfig),
+    [comboSweets, sweetsConfig]
+  );
+
   const pricing = useMemo(() => {
     const validWeight = pesoKg >= 1 ? pesoKg : 1;
 
@@ -334,13 +378,19 @@ export function OrderWizard() {
       selectedProduto?.tipo_cobranca === "sob_consulta" ||
       selectedMassa?.tipo_cobranca === "sob_consulta" ||
       selectedSabor?.tipo_cobranca === "sob_consulta" ||
-      selectedCobertura?.tipo_cobranca === "sob_consulta"
+      selectedCobertura?.tipo_cobranca === "sob_consulta" ||
+      comboSweetsSummary.temSobConsulta
     ) {
       temItensSobConsulta = true;
     }
 
     const total =
-      baseSabor + extraProduto + extraMassa + extraCobertura + extraAdicionais;
+      baseSabor +
+      extraProduto +
+      extraMassa +
+      extraCobertura +
+      extraAdicionais +
+      comboSweetsSummary.total;
 
     return {
       baseSabor,
@@ -355,6 +405,7 @@ export function OrderWizard() {
     selectedSabor,
     selectedCobertura,
     selectedAdicionais,
+    comboSweetsSummary,
   ]);
 
   const isWeightValid = Number.isFinite(pesoKg) && pesoKg >= 1;
@@ -418,6 +469,8 @@ export function OrderWizard() {
     setSelectedMassaId("");
     setSelectedSaborId("");
     setSelectedAdicionaisIds([]);
+    setShowComboSweets(false);
+    setComboSweets(EMPTY_SWEETS_SELECTION);
     setClienteNome("");
     setDataEntrega("");
     setObservacoes("");
@@ -453,13 +506,28 @@ export function OrderWizard() {
     setSubmitting(true);
 
     try {
-      const adicionaisPayload: PedidoAdicional[] = selectedAdicionais.map(
-        (item) => ({
+      const adicionaisPayload: PedidoAdicional[] = [
+        ...selectedAdicionais.map((item) => ({
           nome: item.nome,
           preco: item.preco,
           tipo_cobranca: item.tipo_cobranca,
-        })
-      );
+        })),
+        ...comboSweetsSummary.lines.map((line) => ({
+          nome: line.detail ? `${line.label} (${line.detail})` : line.label,
+          preco: Number(line.subtotal.toFixed(2)),
+          tipo_cobranca: (line.aPartirDe ? "sob_consulta" : "fixo") as
+            | "sob_consulta"
+            | "fixo",
+        })),
+      ];
+
+      if (comboSweets.qtdGourmet > 0 && comboSweets.comBicoEspecial) {
+        adicionaisPayload.push({
+          nome: `${sweetsConfig.gourmet.opcionalBicoTexto} (Taxa adicional)`,
+          preco: 0,
+          tipo_cobranca: "sob_consulta",
+        });
+      }
 
       const coberturaNome =
         selectedCobertura?.nome ??
@@ -594,7 +662,7 @@ export function OrderWizard() {
       {selectedAdicionais.length > 0 && (
         <div className="py-3">
           <dt className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#946F38]">
-            Adicionais
+            Adicionais da Torta
           </dt>
           <dd className="space-y-1.5">
             {selectedAdicionais.map((add) => (
@@ -610,6 +678,37 @@ export function OrderWizard() {
                 </span>
               </div>
             ))}
+          </dd>
+        </div>
+      )}
+
+      {comboSweetsSummary.hasItems && (
+        <div className="py-3">
+          <dt className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#946F38]">
+            Doces & Bem-Casados no Combo
+          </dt>
+          <dd className="space-y-1.5">
+            {comboSweetsSummary.lines.map((line) => (
+              <div
+                key={line.label}
+                className="flex items-baseline justify-between gap-2 text-xs tabular-nums"
+              >
+                <span className="text-[#1A2E4C]">{line.label}</span>
+                <span className="shrink-0 font-semibold text-[#946F38]">
+                  {formatCurrency(line.subtotal)}
+                </span>
+              </div>
+            ))}
+            {comboSweets.qtdGourmet > 0 && comboSweets.comBicoEspecial && (
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="text-[#1A2E4C]">
+                  Nutella / Doce de Leite no bico
+                </span>
+                <span className="shrink-0 font-semibold text-[#946F38]">
+                  Taxa adicional
+                </span>
+              </div>
+            )}
           </dd>
         </div>
       )}
@@ -723,43 +822,57 @@ export function OrderWizard() {
               "radial-gradient(circle at 18% 20%, rgba(197, 155, 95, 0.45), transparent 45%), radial-gradient(circle at 85% 80%, rgba(197, 155, 95, 0.3), transparent 50%)",
           }}
         />
-        <div className="relative mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
+        <div className="relative mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-14 lg:py-16">
           <div
             className={
               hasHeroPhoto
-                ? "grid grid-cols-1 items-center gap-10 lg:grid-cols-12"
+                ? "grid grid-cols-1 items-center gap-8 lg:grid-cols-12"
                 : "mx-auto max-w-3xl text-center"
             }
           >
             <div className={hasHeroPhoto ? "lg:col-span-7" : ""}>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#E8CFA6]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-[#E8CFA6] sm:text-[11px]">
                 Ateliê de Confeitaria • Sob Encomenda
               </p>
-              <h1 className="mt-4 font-serif text-4xl font-medium leading-[1.08] tracking-tight text-[#FAF6F0] sm:text-5xl lg:text-6xl">
+              <h1 className="mt-3 font-serif text-3xl font-medium leading-[1.08] tracking-tight text-[#FAF6F0] sm:text-5xl lg:text-6xl">
                 Tortas artesanais & doces gourmet,{" "}
                 <span className="italic text-[#E8CFA6]">
                   feitos para celebrar.
                 </span>
               </h1>
               <p
-                className={`mt-5 max-w-xl text-sm leading-relaxed text-[#FAF6F0]/80 sm:text-base ${
+                className={`mt-3.5 max-w-xl text-xs leading-relaxed text-[#FAF6F0]/80 sm:mt-4 sm:text-base ${
                   hasHeroPhoto ? "" : "mx-auto"
                 }`}
               >
                 Monte sua torta personalizada escolhendo peso, massa, recheio e
-                acabamentos — ou encomende nossos doces tradicionais,
-                brigadeiros gourmet e bem-casados.
+                acabamentos — ou inclua doces tradicionais, brigadeiros gourmet
+                e bem-casados no mesmo pedido.
               </p>
 
               <div
-                className={`mt-8 flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-[#FAF6F0]/15 pt-6 text-xs tracking-wide text-[#FAF6F0]/80 ${
+                className={`mt-5 flex sm:hidden ${
+                  hasHeroPhoto ? "justify-start" : "justify-center"
+                }`}
+              >
+                <a
+                  href="#encomenda"
+                  className="inline-flex items-center gap-2 rounded-full border border-[#E8CFA6]/50 bg-[#FAF6F0] px-5 py-2.5 text-xs font-bold uppercase tracking-[0.12em] text-[#1A2E4C]"
+                >
+                  Montar meu pedido
+                  <ArrowDown className="h-3.5 w-3.5 text-[#946F38]" />
+                </a>
+              </div>
+
+              <div
+                className={`mt-6 hidden flex-wrap items-center gap-x-7 gap-y-2 border-t border-[#FAF6F0]/15 pt-5 text-xs tracking-wide text-[#FAF6F0]/80 sm:flex ${
                   hasHeroPhoto ? "justify-start" : "justify-center"
                 }`}
               >
                 <span>Produção 100% artesanal</span>
-                <span className="hidden h-1 w-1 rounded-full bg-[#C59B5F] sm:inline-block" />
+                <span className="h-1 w-1 rounded-full bg-[#C59B5F]" />
                 <span>Chantilly e acabamento inclusos</span>
-                <span className="hidden h-1 w-1 rounded-full bg-[#C59B5F] sm:inline-block" />
+                <span className="h-1 w-1 rounded-full bg-[#C59B5F]" />
                 <span>Pedido direto no WhatsApp</span>
               </div>
             </div>
@@ -833,7 +946,7 @@ export function OrderWizard() {
         </div>
 
         {orderMode === "doces" ? (
-          <SweetsOrderBuilder />
+          <SweetsOrderBuilder sweetsConfig={sweetsConfig} />
         ) : (
           <>
         {/* Minimal Architectural Stepper */}
@@ -901,32 +1014,29 @@ export function OrderWizard() {
               key={step}
               className="animate-step-in rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-9"
             >
-              {/* STEP 1: Produto e Peso */}
+              {/* STEP 1: Produto e Peso (simplificado quando há apenas 1 formato ativo) */}
               {step === 1 && (
-                <div className="space-y-9">
+                <div className="space-y-8">
                   <div className="border-b border-[#EFE7DB] pb-5">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
-                      Etapa 01 de 05
+                      Etapa 01 de 05 • {selectedProduto?.nome ?? "Torta Artesanal"}
                     </p>
                     <h2 className="mt-1 font-serif text-3xl font-semibold text-[#1A2E4C]">
-                      Produto e peso ideal
+                      {produtos.length > 1
+                        ? "Escolha o formato e o peso"
+                        : "Escolha o peso da sua torta"}
                     </h2>
                     <p className="mt-1.5 text-sm text-[#52627A]">
-                      Selecione o formato desejado e o peso de acordo com o
-                      número de convidados.
+                      Defina o peso ideal de acordo com o número de convidados.
                     </p>
                   </div>
 
-                  {/* Produto */}
-                  <div>
-                    <p className="mb-3.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#52627A]">
-                      Formato
-                    </p>
-                    {produtos.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-[#DFD2BE] p-5 text-sm text-[#52627A]">
-                        Nenhum produto ativo encontrado no cardápio.
+                  {/* Produto — só exibe grade de escolha se houver 2+ formatos ativos */}
+                  {produtos.length > 1 && (
+                    <div>
+                      <p className="mb-3.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#52627A]">
+                        Formato
                       </p>
-                    ) : (
                       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                         {produtos.map((produto) => {
                           const selected = selectedProdutoId === produto.id;
@@ -973,8 +1083,8 @@ export function OrderWizard() {
                           );
                         })}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* Peso com Guia Visual de Fatias */}
                   <div>
@@ -1423,6 +1533,47 @@ export function OrderWizard() {
                       </div>
                     )}
                   </div>
+
+                  {/* Combo Cross-sell: Incluir Doces Gourmet & Bem-Casados no mesmo pedido */}
+                  <div className="overflow-hidden rounded-2xl border border-[#DFC79F] bg-[#FAF6F0]/90">
+                    <button
+                      type="button"
+                      onClick={() => setShowComboSweets((prev) => !prev)}
+                      className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-[#F3ECE1]/70"
+                    >
+                      <div className="flex items-start gap-3">
+                        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#946F38]" />
+                        <div>
+                          <p className="font-serif text-xl font-semibold text-[#1A2E4C]">
+                            Quer incluir Doces Gourmet ou Bem-Casados na festa?
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#52627A]">
+                            {comboSweetsSummary.hasItems
+                              ? `${comboSweetsSummary.lines.length} item(ns) adicionado(s) (+ ${formatCurrency(
+                                  comboSweetsSummary.total
+                                )})`
+                              : "Opcional — monte tudo em um único pedido e facilite sua encomenda."}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-[#946F38] transition-transform duration-200 ${
+                          showComboSweets ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {showComboSweets && (
+                      <div className="border-t border-[#E5D7C1] p-4 sm:p-5">
+                        <SweetsSelectorPanels
+                          compact
+                          config={sweetsConfig}
+                          selection={comboSweets}
+                          onChange={setComboSweets}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1450,7 +1601,7 @@ export function OrderWizard() {
                     solicitamos 50% de sinal no fechamento pelo WhatsApp.
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-4">
                     <div>
                       <label
                         htmlFor="cliente_nome"
@@ -1469,23 +1620,10 @@ export function OrderWizard() {
                       />
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="data_entrega"
-                        className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]"
-                      >
-                        Data e horário desejados *
-                      </label>
-                      <input
-                        id="data_entrega"
-                        type="text"
-                        required
-                        value={dataEntrega}
-                        onChange={(e) => setDataEntrega(e.target.value)}
-                        placeholder="Ex.: Sábado, 14/06 às 16h"
-                        className="w-full rounded-xl border border-[#E2D7C6] bg-white px-4 py-3 text-sm text-[#1A2E4C] outline-none transition focus:border-[#1A2E4C]"
-                      />
-                    </div>
+                    <DateTimePicker
+                      idPrefix="torta"
+                      onChangeFormatted={setDataEntrega}
+                    />
                   </div>
 
                   <div>

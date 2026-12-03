@@ -8,8 +8,10 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   DollarSign,
   Loader2,
+  MessageCircle,
   Receipt,
   RefreshCw,
   Search,
@@ -56,6 +58,50 @@ export function SalesTab() {
   const [savingValorId, setSavingValorId] = useState<string | null>(null);
   const [savedValorId, setSavedValorId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  async function copyToClipboard(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => {
+        setCopiedKey((cur) => (cur === key ? null : cur));
+      }, 2500);
+    } catch {
+      setError("Não foi possível copiar para a área de transferência.");
+    }
+  }
+
+  function buildOrderSummaryCopy(pedido: Pedido): string {
+    const effective = pedido.valor_final ?? pedido.valor_estimado;
+    const isDoces = pedido.produto === "Doces Gourmet & Bem-Casados";
+    const addList =
+      pedido.adicionais.length > 0
+        ? pedido.adicionais.map((a) => a.nome).join(", ")
+        : "Nenhum";
+
+    return [
+      `📋 *Resumo do Pedido #${pedido.codigo_pedido} — Delícias da Carla*`,
+      `• *Cliente:* ${pedido.cliente_nome}`,
+      `• *Entrega/Retirada:* ${pedido.data_entrega || "A combinar"}`,
+      isDoces
+        ? `• *Itens:* ${pedido.sabor}`
+        : `• *Torta:* ${pedido.produto} (${formatWeight(pedido.peso_kg)}) — Massa: ${pedido.massa} — Recheio: ${pedido.sabor} (${pedido.categoria_sabor})`,
+      `• *Adicionais:* ${addList}`,
+      pedido.observacoes?.trim()
+        ? `• *Observações:* ${pedido.observacoes.trim()}`
+        : null,
+      `• *Valor ${pedido.valor_final !== null ? "Final" : "Estimado"}:* ${formatCurrency(effective)}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  function buildDepositReminderCopy(pedido: Pedido): string {
+    const effective = pedido.valor_final ?? pedido.valor_estimado;
+    const metade = effective / 2;
+    return `Olá, ${pedido.cliente_nome}! Tudo bem? Passando para lembrar da sua encomenda (#${pedido.codigo_pedido}) agendada para *${pedido.data_entrega || "amanhã"}* na *Delícias da Carla*.\n\nO valor restante de 50% é de *${formatCurrency(metade)}* (total: ${formatCurrency(effective)}). Assim que realizar o Pix, pode me enviar o comprovante por aqui! Qualquer dúvida, estou à disposição.`;
+  }
 
   async function loadPedidosData() {
     const { data, error: fetchError } = await supabase
@@ -627,6 +673,59 @@ export function SalesTab() {
                                 )}
                               </button>
                             </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 border-t border-[#F3ECE1] pt-3">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[#9B753D]">
+                            Atalhos para WhatsApp
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void copyToClipboard(
+                                  `resumo-${pedido.id}`,
+                                  buildOrderSummaryCopy(pedido)
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8DFD1] bg-[#FAF6F0] px-3 py-1.5 text-xs font-semibold text-[#1A2E4C] transition hover:border-[#C59B5F]"
+                            >
+                              {copiedKey === `resumo-${pedido.id}` ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                  Resumo copiado!
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5 text-[#9B753D]" />
+                                  Copiar resumo
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void copyToClipboard(
+                                  `sinal-${pedido.id}`,
+                                  buildDepositReminderCopy(pedido)
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C59B5F]/50 bg-[#EFE3CE]/60 px-3 py-1.5 text-xs font-semibold text-[#1A2E4C] transition hover:bg-[#EFE3CE]"
+                            >
+                              {copiedKey === `sinal-${pedido.id}` ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                  Lembrete copiado!
+                                </>
+                              ) : (
+                                <>
+                                  <MessageCircle className="h-3.5 w-3.5 text-[#9B753D]" />
+                                  Lembrete 50% restante
+                                </>
+                              )}
+                            </button>
                           </div>
                         </div>
 
