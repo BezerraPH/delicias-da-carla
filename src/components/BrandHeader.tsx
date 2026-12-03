@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { CakeSlice, Lock } from "lucide-react";
 
 function InstagramIcon({ className }: { className?: string }) {
   return (
@@ -7,7 +6,7 @@ function InstagramIcon({ className }: { className?: string }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -20,50 +19,43 @@ function InstagramIcon({ className }: { className?: string }) {
   );
 }
 
-interface BrandHeaderProps {
-  showAdminLink?: boolean;
-}
-
-export function BrandHeader({ showAdminLink = true }: BrandHeaderProps) {
+export function BrandHeader() {
   return (
-    <header className="sticky top-0 z-30 border-b border-[#E8DFD1] bg-[#FFFDF9]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
-        <Link href="/" className="flex items-center gap-3 group">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#1A2E4C] text-[#FAF6F0] shadow-sm ring-2 ring-[#C59B5F]/35 transition-transform group-hover:scale-[1.03]">
-            <CakeSlice className="h-5 w-5 text-[#C59B5F]" />
+    <header className="sticky top-0 z-30 border-b border-[#E8DFD1]/85 bg-[#FAF6F0]/90 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <Link href="/" className="group flex items-center gap-3.5">
+          <div className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#C59B5F]/60 bg-[#1A2E4C] text-[#FAF6F0] transition-transform duration-300 group-hover:scale-[1.03]">
+            <span className="font-serif text-lg font-semibold italic tracking-tight text-[#E8CFA6]">
+              DC
+            </span>
           </div>
-          <div>
-            <p className="font-serif text-lg font-semibold leading-tight tracking-tight text-[#1A2E4C] sm:text-xl">
+          <div className="flex flex-col">
+            <span className="font-serif text-2xl font-semibold leading-none tracking-tight text-[#1A2E4C]">
               Delícias da Carla
-            </p>
-            <p className="text-xs font-medium tracking-wide text-[#9B753D]">
-              Confeitaria Artesanal • @deliciasdacarla82
-            </p>
+            </span>
+            <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#946F38]">
+              Confeitaria Artesanal
+            </span>
           </div>
         </Link>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <nav className="flex items-center gap-6">
+          <a
+            href="#encomenda"
+            className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-[#52627A] transition hover:text-[#1A2E4C] md:inline-block"
+          >
+            Monte seu Pedido
+          </a>
           <a
             href="https://instagram.com/deliciasdacarla82"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E8DFD1] bg-[#FAF6F0] px-3 py-1.5 text-xs font-medium text-[#1A2E4C] transition hover:border-[#C59B5F] hover:bg-[#EFE3CE]/60"
+            className="inline-flex items-center gap-2 rounded-full border border-[#DFD2BE] bg-[#FFFDF9] px-4 py-2 text-xs font-semibold text-[#1A2E4C] transition hover:border-[#C59B5F] hover:bg-[#F3ECE1]/70"
           >
-            <InstagramIcon className="h-3.5 w-3.5 text-[#C59B5F]" />
-            <span className="hidden sm:inline">@deliciasdacarla82</span>
+            <InstagramIcon className="h-3.5 w-3.5 text-[#946F38]" />
+            <span>@deliciasdacarla82</span>
           </a>
-
-          {showAdminLink && (
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#1A2E4C]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#4A5B75] transition hover:border-[#1A2E4C]/35 hover:text-[#1A2E4C]"
-              title="Painel Administrativo"
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Admin</span>
-            </Link>
-          )}
-        </div>
+        </nav>
       </div>
     </header>
   );

@@ -5,11 +5,11 @@
   --cream-card: #FFFDF9;
   --cream-soft: #F3ECE1;
   --navy: #1A2E4C;
-  --navy-hover: #13223A;
-  --navy-muted: #4A5B75;
+  --navy-hover: #122138;
+  --navy-muted: #52627A;
   --gold: #C59B5F;
-  --gold-soft: #EFE3CE;
-  --gold-dark: #9B753D;
+  --gold-soft: #F2E7D5;
+  --gold-dark: #946F38;
   --border-warm: #E8DFD1;
 }
 
@@ -25,7 +25,7 @@
   --color-gold-dark: var(--gold-dark);
   --color-border-warm: var(--border-warm);
   --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-playfair), ui-serif, Georgia, serif;
+  --font-serif: var(--font-cormorant), ui-serif, Georgia, serif;
 }
 
 html {
@@ -37,9 +37,22 @@ body {
   color: var(--navy);
   font-family: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 ::selection {
   background-color: #EFE3CE;
   color: #1A2E4C;
+}
+
+.shadow-atelier {
+  box-shadow:
+    0 1px 2px rgba(26, 46, 76, 0.04),
+    0 18px 40px -24px rgba(26, 46, 76, 0.14);
+}
+
+.shadow-card-hover {
+  box-shadow:
+    0 4px 14px -4px rgba(26, 46, 76, 0.08),
+    0 1px 2px rgba(197, 155, 95, 0.14);
 }

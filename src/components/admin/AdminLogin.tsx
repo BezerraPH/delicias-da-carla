@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
-  CakeSlice,
   Loader2,
   Lock,
   Mail,
@@ -58,15 +57,17 @@ export function AdminLogin() {
         </Link>
 
         <div className="rounded-3xl border border-[#E8DFD1] bg-[#FFFDF9] p-7 shadow-sm sm:p-9">
-          <div className="mb-6 flex flex-col items-center text-center">
-            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1A2E4C] text-[#FAF6F0] shadow-sm ring-2 ring-[#C59B5F]/35">
-              <CakeSlice className="h-6 w-6 text-[#C59B5F]" />
+          <div className="mb-7 flex flex-col items-center text-center">
+            <div className="mb-3.5 flex h-13 w-13 items-center justify-center rounded-full border border-[#C59B5F]/60 bg-[#1A2E4C] text-[#FAF6F0]">
+              <span className="font-serif text-xl font-semibold italic text-[#E8CFA6]">
+                DC
+              </span>
             </div>
-            <h1 className="font-serif text-2xl font-bold text-[#1A2E4C]">
+            <h1 className="font-serif text-3xl font-semibold text-[#1A2E4C]">
               Painel Administrativo
             </h1>
-            <p className="mt-1 text-xs font-medium text-[#9B753D]">
-              Delícias da Carla Confeitaria • @deliciasdacarla82
+            <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
+              Delícias da Carla Confeitaria
             </p>
           </div>
 
