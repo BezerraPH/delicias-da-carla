@@ -1,14 +1,16 @@
 import { BrandHeader } from "@/components/BrandHeader";
 import { OrderWizard } from "@/components/OrderWizard";
+import { FaqSection } from "@/components/FaqSection";
 
 export default function HomePage() {
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF6F0]">
+    <div className="flex min-h-screen flex-col">
       <BrandHeader />
       <main className="flex-1">
         <OrderWizard />
+        <FaqSection />
       </main>
-      <footer className="border-t border-[#E8DFD1] bg-[#FFFDF9] py-10 text-center">
+      <footer className="border-t border-[#E8DFD1] bg-[#FFFDF9] pb-24 pt-10 text-center lg:pb-10">
         <div className="mx-auto max-w-6xl px-4">
           <div className="mx-auto mb-3 flex h-9 w-9 items-center justify-center rounded-full border border-[#C59B5F]/50 bg-[#1A2E4C]">
             <span className="font-serif text-sm font-semibold italic text-[#E8CFA6]">

@@ -47,6 +47,12 @@ export function BrandHeader() {
             Monte seu Pedido
           </a>
           <a
+            href="#duvidas"
+            className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-[#52627A] transition hover:text-[#1A2E4C] md:inline-block"
+          >
+            Dúvidas
+          </a>
+          <a
             href="https://instagram.com/deliciasdacarla82"
             target="_blank"
             rel="noopener noreferrer"

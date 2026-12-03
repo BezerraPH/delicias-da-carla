@@ -7,11 +7,14 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronUp,
   ExternalLink,
   Loader2,
   MessageCircle,
+  Quote,
   RefreshCw,
   Search,
+  X,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
@@ -22,14 +25,27 @@ import {
   formatWeight,
   sanitizePhoneNumber,
 } from "@/lib/formatters";
+import {
+  EMPTY_VITRINE,
+  parseVitrineFromConfigs,
+  VITRINE_DEPOIMENTOS_KEY,
+  VITRINE_FOTOS_KEY,
+} from "@/lib/vitrine";
 import type {
   Configuracao,
   OpcaoCatalogo,
   PedidoAdicional,
   PedidoInsert,
+  VitrineConfig,
 } from "@/types/database";
 
-const QUICK_WEIGHTS = [1, 1.5, 2, 2.5, 3];
+const QUICK_WEIGHTS = [
+  { kg: 1, slices: "~10 fatias" },
+  { kg: 1.5, slices: "~15 fatias" },
+  { kg: 2, slices: "~20 fatias" },
+  { kg: 2.5, slices: "~25 fatias" },
+  { kg: 3, slices: "~30 fatias" },
+] as const;
 
 const STEPS = [
   { id: 1, num: "01", title: "Produto & Peso", short: "Produto" },
@@ -50,6 +66,7 @@ function getSubcategoriaOrder(sub: string): number {
 
 export function OrderWizard() {
   const [catalog, setCatalog] = useState<OpcaoCatalogo[]>([]);
+  const [vitrine, setVitrine] = useState<VitrineConfig>(EMPTY_VITRINE);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -60,10 +77,12 @@ export function OrderWizard() {
   const [selectedMassaId, setSelectedMassaId] = useState<string>("");
   const [selectedSaborId, setSelectedSaborId] = useState<string>("");
   const [saborSearch, setSaborSearch] = useState<string>("");
+  const [saborLinhaFilter, setSaborLinhaFilter] = useState<string>("Todos");
   const [selectedCoberturaId, setSelectedCoberturaId] = useState<string>("");
   const [selectedAdicionaisIds, setSelectedAdicionaisIds] = useState<string[]>(
     []
   );
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
 
   const [clienteNome, setClienteNome] = useState("");
   const [dataEntrega, setDataEntrega] = useState("");
@@ -78,41 +97,54 @@ export function OrderWizard() {
     temSobConsulta: boolean;
   } | null>(null);
 
-  async function loadCatalogData() {
+  async function loadInitialData() {
     if (!isSupabaseConfigured) {
       return {
         items: [] as OpcaoCatalogo[],
+        vitrine: EMPTY_VITRINE,
         error:
           "Configure as variáveis NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY para carregar o cardápio.",
       };
     }
 
-    const { data, error } = await supabase
-      .from("opcoes_catalogo")
-      .select("*")
-      .eq("ativo", true)
-      .order("ordem", { ascending: true })
-      .order("nome", { ascending: true });
+    const [catalogRes, vitrineRes] = await Promise.all([
+      supabase
+        .from("opcoes_catalogo")
+        .select("*")
+        .eq("ativo", true)
+        .order("ordem", { ascending: true })
+        .order("nome", { ascending: true }),
+      supabase
+        .from("configuracoes")
+        .select("chave, valor")
+        .in("chave", [VITRINE_FOTOS_KEY, VITRINE_DEPOIMENTOS_KEY]),
+    ]);
 
-    if (error) {
+    if (catalogRes.error) {
       return {
         items: [] as OpcaoCatalogo[],
+        vitrine: EMPTY_VITRINE,
         error:
           "Não foi possível carregar o cardápio agora. Verifique sua conexão e tente novamente.",
       };
     }
 
-    const items = (data ?? []).map((item) => ({
+    const items = (catalogRes.data ?? []).map((item) => ({
       ...item,
       preco: Number(item.preco) || 0,
       ordem: Number(item.ordem) || 0,
     })) as OpcaoCatalogo[];
 
-    return { items, error: null as string | null };
+    const parsedVitrine = parseVitrineFromConfigs(
+      (vitrineRes.data ?? []) as Pick<Configuracao, "chave" | "valor">[]
+    );
+
+    return { items, vitrine: parsedVitrine, error: null as string | null };
   }
 
-  function applyCatalogResult(result: {
+  function applyInitialResult(result: {
     items: OpcaoCatalogo[];
+    vitrine: VitrineConfig;
     error: string | null;
   }) {
     if (result.error) {
@@ -122,6 +154,8 @@ export function OrderWizard() {
     }
 
     setCatalog(result.items);
+    setVitrine(result.vitrine);
+
     const produtosList = result.items.filter((i) => i.categoria === "produto");
     const coberturasList = result.items.filter(
       (i) => i.categoria === "cobertura"
@@ -139,15 +173,15 @@ export function OrderWizard() {
   async function fetchCatalog() {
     setLoading(true);
     setLoadError(null);
-    const result = await loadCatalogData();
-    applyCatalogResult(result);
+    const result = await loadInitialData();
+    applyInitialResult(result);
   }
 
   useEffect(() => {
     let active = true;
-    loadCatalogData().then((result) => {
+    loadInitialData().then((result) => {
       if (active) {
-        applyCatalogResult(result);
+        applyInitialResult(result);
       }
     });
     return () => {
@@ -200,16 +234,31 @@ export function OrderWizard() {
     [adicionais, selectedAdicionaisIds]
   );
 
+  // Available subcategorias for quick mobile filter pills
+  const availableLinhas = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of sabores) {
+      set.add(s.subcategoria?.trim() || "Tradicional");
+    }
+    return Array.from(set).sort(
+      (a, b) => getSubcategoriaOrder(a) - getSubcategoriaOrder(b)
+    );
+  }, [sabores]);
+
   const groupedSabores = useMemo(() => {
     const query = saborSearch.trim().toLowerCase();
-    const filtered = query
-      ? sabores.filter(
-          (s) =>
-            s.nome.toLowerCase().includes(query) ||
-            (s.descricao ?? "").toLowerCase().includes(query) ||
-            (s.subcategoria ?? "").toLowerCase().includes(query)
-        )
-      : sabores;
+    const filtered = sabores.filter((s) => {
+      const linha = s.subcategoria?.trim() || "Tradicional";
+      if (saborLinhaFilter !== "Todos" && linha !== saborLinhaFilter) {
+        return false;
+      }
+      if (!query) return true;
+      return (
+        s.nome.toLowerCase().includes(query) ||
+        (s.descricao ?? "").toLowerCase().includes(query) ||
+        linha.toLowerCase().includes(query)
+      );
+    });
 
     const map = new Map<string, OpcaoCatalogo[]>();
     for (const item of filtered) {
@@ -222,7 +271,7 @@ export function OrderWizard() {
     return Array.from(map.entries()).sort(
       ([a], [b]) => getSubcategoriaOrder(a) - getSubcategoriaOrder(b)
     );
-  }, [sabores, saborSearch]);
+  }, [sabores, saborSearch, saborLinhaFilter]);
 
   const pricing = useMemo(() => {
     const validWeight = pesoKg >= 1 ? pesoKg : 1;
@@ -342,6 +391,7 @@ export function OrderWizard() {
 
   function goToStep(nextStep: number) {
     setStep(nextStep);
+    setMobileSummaryOpen(false);
     if (typeof window !== "undefined") {
       const anchor = document.getElementById("encomenda");
       if (anchor) {
@@ -363,6 +413,7 @@ export function OrderWizard() {
     setDataEntrega("");
     setObservacoes("");
     setSaborSearch("");
+    setSaborLinhaFilter("Todos");
     if (produtos.length > 0) setSelectedProdutoId(produtos[0].id);
     if (coberturas.length > 0) setSelectedCoberturaId(coberturas[0].id);
   }
@@ -485,6 +536,77 @@ export function OrderWizard() {
     }
   }
 
+  // Reusable receipt details for Desktop sidebar + Mobile bottom sheet
+  const summaryDetails = (
+    <dl className="divide-y divide-dashed divide-[#EAE0D0] px-6 py-2 text-xs">
+      <div className="flex items-baseline justify-between gap-3 py-3">
+        <dt className="text-[#52627A]">Produto</dt>
+        <dd className="text-right font-semibold text-[#1A2E4C]">
+          {selectedProduto?.nome ?? "—"}
+        </dd>
+      </div>
+
+      <div className="flex items-baseline justify-between gap-3 py-3">
+        <dt className="text-[#52627A]">Massa</dt>
+        <dd className="text-right font-semibold text-[#1A2E4C]">
+          {selectedMassa?.nome ?? "—"}
+        </dd>
+      </div>
+
+      <div className="flex items-start justify-between gap-3 py-3">
+        <dt className="text-[#52627A]">Recheio</dt>
+        <dd className="text-right">
+          {selectedSabor ? (
+            <>
+              <span className="font-semibold text-[#1A2E4C]">
+                {selectedSabor.nome}
+              </span>
+              <span className="mt-0.5 block text-[11px] text-[#946F38]">
+                {selectedSabor.subcategoria || "Tradicional"} •{" "}
+                {formatTipoCobrancaBadge(
+                  selectedSabor.preco,
+                  selectedSabor.tipo_cobranca
+                )}
+              </span>
+            </>
+          ) : (
+            <span className="text-[#52627A]">—</span>
+          )}
+        </dd>
+      </div>
+
+      <div className="flex items-start justify-between gap-3 py-3">
+        <dt className="text-[#52627A]">Cobertura</dt>
+        <dd className="text-right font-semibold text-[#1A2E4C]">
+          {selectedCobertura?.nome ?? "Chantilly artesanal"}
+        </dd>
+      </div>
+
+      {selectedAdicionais.length > 0 && (
+        <div className="py-3">
+          <dt className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#946F38]">
+            Adicionais
+          </dt>
+          <dd className="space-y-1.5">
+            {selectedAdicionais.map((add) => (
+              <div
+                key={add.id}
+                className="flex items-baseline justify-between gap-2 text-xs tabular-nums"
+              >
+                <span className="text-[#1A2E4C]">{add.nome}</span>
+                <span className="shrink-0 font-semibold text-[#946F38]">
+                  {add.tipo_cobranca === "sob_consulta"
+                    ? "A combinar"
+                    : formatTipoCobrancaBadge(add.preco, add.tipo_cobranca)}
+                </span>
+              </div>
+            ))}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+
   if (loading) {
     return (
       <div className="mx-auto flex min-h-[55vh] max-w-4xl flex-col items-center justify-center px-4 py-20 text-center">
@@ -578,10 +700,11 @@ export function OrderWizard() {
   }
 
   const progressPercent = ((step - 1) / (STEPS.length - 1)) * 100;
+  const hasHeroPhoto = Boolean(vitrine.heroFotoUrl);
 
   return (
     <div>
-      {/* Editorial Atelier Hero */}
+      {/* Editorial Atelier Hero — Adapts seamlessly when Carla adds a Hero photo in /admin */}
       <section className="relative overflow-hidden border-b border-[#E8DFD1] bg-[#1A2E4C] text-[#FAF6F0]">
         <div
           aria-hidden="true"
@@ -592,29 +715,66 @@ export function OrderWizard() {
           }}
         />
         <div className="relative mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
-          <div className="mx-auto max-w-3xl text-center">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#E8CFA6]">
-              Ateliê de Confeitaria • Sob Encomenda
-            </p>
-            <h1 className="mt-4 font-serif text-4xl font-medium leading-[1.1] tracking-tight text-[#FAF6F0] sm:text-5xl lg:text-6xl">
-              Bolos e tortas artesanais,{" "}
-              <span className="italic text-[#E8CFA6]">
-                feitos para celebrar.
-              </span>
-            </h1>
-            <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-[#FAF6F0]/80 sm:text-base">
-              Personalize cada camada do seu pedido — do peso e da massa ao
-              recheio generoso e acabamento — com orçamento transparente em
-              tempo real.
-            </p>
+          <div
+            className={
+              hasHeroPhoto
+                ? "grid grid-cols-1 items-center gap-10 lg:grid-cols-12"
+                : "mx-auto max-w-3xl text-center"
+            }
+          >
+            <div className={hasHeroPhoto ? "lg:col-span-7" : ""}>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#E8CFA6]">
+                Ateliê de Confeitaria • Sob Encomenda
+              </p>
+              <h1 className="mt-4 font-serif text-4xl font-medium leading-[1.08] tracking-tight text-[#FAF6F0] sm:text-5xl lg:text-6xl">
+                Bolos e tortas artesanais,{" "}
+                <span className="italic text-[#E8CFA6]">
+                  feitos para celebrar.
+                </span>
+              </h1>
+              <p
+                className={`mt-5 max-w-xl text-sm leading-relaxed text-[#FAF6F0]/80 sm:text-base ${
+                  hasHeroPhoto ? "" : "mx-auto"
+                }`}
+              >
+                Personalize cada camada do seu pedido — do peso e da massa ao
+                recheio generoso e acabamento — com orçamento transparente em
+                tempo real.
+              </p>
 
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 border-t border-[#FAF6F0]/15 pt-7 text-xs tracking-wide text-[#FAF6F0]/80">
-              <span>Produção 100% artesanal</span>
-              <span className="hidden h-1 w-1 rounded-full bg-[#C59B5F] sm:inline-block" />
-              <span>Cobertura em chantilly inclusa</span>
-              <span className="hidden h-1 w-1 rounded-full bg-[#C59B5F] sm:inline-block" />
-              <span>Atendimento direto no WhatsApp</span>
+              <div
+                className={`mt-8 flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-[#FAF6F0]/15 pt-6 text-xs tracking-wide text-[#FAF6F0]/80 ${
+                  hasHeroPhoto ? "justify-start" : "justify-center"
+                }`}
+              >
+                <span>Produção 100% artesanal</span>
+                <span className="hidden h-1 w-1 rounded-full bg-[#C59B5F] sm:inline-block" />
+                <span>Chantilly e acabamento inclusos</span>
+                <span className="hidden h-1 w-1 rounded-full bg-[#C59B5F] sm:inline-block" />
+                <span>Pedido direto no WhatsApp</span>
+              </div>
             </div>
+
+            {hasHeroPhoto && (
+              <div className="lg:col-span-5">
+                <figure className="relative overflow-hidden rounded-2xl border border-[#C59B5F]/40 bg-[#122138] p-2 shadow-2xl">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={vitrine.heroFotoUrl}
+                    alt={
+                      vitrine.heroFotoLegenda ||
+                      "Bolo artesanal Delícias da Carla Confeitaria"
+                    }
+                    className="aspect-[4/3] w-full rounded-xl object-cover"
+                  />
+                  {vitrine.heroFotoLegenda && (
+                    <figcaption className="px-3 py-2.5 text-center font-serif text-sm italic text-[#E8CFA6]">
+                      {vitrine.heroFotoLegenda}
+                    </figcaption>
+                  )}
+                </figure>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -622,7 +782,7 @@ export function OrderWizard() {
       {/* Wizard Container */}
       <section
         id="encomenda"
-        className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-32 pt-10 sm:px-6 sm:pt-12 lg:pb-20"
+        className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-14 pt-10 sm:px-6 sm:pt-12 lg:pb-16"
       >
         {/* Minimal Architectural Stepper */}
         <nav aria-label="Etapas da encomenda" className="mb-10">
@@ -685,7 +845,10 @@ export function OrderWizard() {
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
           {/* Left Column: Active Step */}
           <div className="lg:col-span-8">
-            <div className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-9">
+            <div
+              key={step}
+              className="animate-step-in rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-9"
+            >
               {/* STEP 1: Produto e Peso */}
               {step === 1 && (
                 <div className="space-y-9">
@@ -697,8 +860,8 @@ export function OrderWizard() {
                       Produto e peso ideal
                     </h2>
                     <p className="mt-1.5 text-sm text-[#52627A]">
-                      Selecione o formato desejado e defina o tamanho de acordo
-                      com o número de convidados.
+                      Selecione o formato desejado e o peso de acordo com o
+                      número de convidados.
                     </p>
                   </div>
 
@@ -761,45 +924,57 @@ export function OrderWizard() {
                     )}
                   </div>
 
-                  {/* Peso */}
+                  {/* Peso com Guia Visual de Fatias */}
                   <div>
                     <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-2">
                       <label
                         htmlFor="peso-custom"
                         className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#52627A]"
                       >
-                        Peso (mínimo 1 kg)
+                        Peso e rendimento (mínimo 1 kg)
                       </label>
                       {isWeightValid && (
-                        <span className="text-xs font-medium text-[#946F38]">
-                          Serve aprox. {Math.round(pesoKg * 10)} fatias
+                        <span className="text-xs font-semibold text-[#946F38]">
+                          Selecionado: {formatWeight(pesoKg)} (aprox.{" "}
+                          {Math.round(pesoKg * 10)} fatias)
                         </span>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                       {QUICK_WEIGHTS.map((w) => {
-                        const active = pesoKg === w;
+                        const active = pesoKg === w.kg;
                         return (
                           <button
-                            key={w}
+                            key={w.kg}
                             type="button"
-                            onClick={() => handleQuickWeight(w)}
-                            className={`rounded-xl border py-3 text-center text-sm font-semibold tabular-nums transition ${
+                            onClick={() => handleQuickWeight(w.kg)}
+                            className={`flex flex-col items-center justify-center rounded-xl border px-3 py-3 text-center transition ${
                               active
-                                ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
+                                ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0] shadow-card-hover"
                                 : "border-[#E8DFD1] bg-white text-[#1A2E4C] hover:border-[#C59B5F] hover:bg-[#FAF6F0]"
                             }`}
                           >
-                            {formatWeight(w)}
+                            <span className="text-sm font-bold tabular-nums">
+                              {formatWeight(w.kg)}
+                            </span>
+                            <span
+                              className={`mt-0.5 text-[11px] ${
+                                active
+                                  ? "text-[#E8CFA6]"
+                                  : "text-[#52627A]"
+                              }`}
+                            >
+                              {w.slices}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
 
-                    <div className="mt-5 flex flex-col gap-1.5 sm:max-w-[240px]">
+                    <div className="mt-5 flex flex-col gap-1.5 sm:max-w-[260px]">
                       <span className="text-xs text-[#52627A]">
-                        Ou informe um peso personalizado:
+                        Precisa de outro tamanho? Digite em kg:
                       </span>
                       <div className="relative">
                         <input
@@ -811,7 +986,7 @@ export function OrderWizard() {
                           onChange={(e) =>
                             handleCustomWeightChange(e.target.value)
                           }
-                          placeholder="Ex.: 2.5"
+                          placeholder="Ex.: 3.5"
                           className="w-full rounded-xl border border-[#E2D7C6] bg-white px-4 py-2.5 pr-12 text-sm font-semibold tabular-nums text-[#1A2E4C] outline-none transition focus:border-[#1A2E4C]"
                         />
                         <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#946F38]">
@@ -899,9 +1074,9 @@ export function OrderWizard() {
                 </div>
               )}
 
-              {/* STEP 3: Sabor / Recheio — Patisserie Menu Style */}
+              {/* STEP 3: Sabor / Recheio — Patisserie Menu + Mobile Filter Pills */}
               {step === 3 && (
-                <div className="space-y-8">
+                <div className="space-y-7">
                   <div className="flex flex-col gap-4 border-b border-[#EFE7DB] pb-5 sm:flex-row sm:items-end sm:justify-between">
                     <div>
                       <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
@@ -926,12 +1101,35 @@ export function OrderWizard() {
                           type="text"
                           value={saborSearch}
                           onChange={(e) => setSaborSearch(e.target.value)}
-                          placeholder="Filtrar sabor..."
+                          placeholder="Buscar sabor..."
                           className="w-full rounded-full border border-[#E2D7C6] bg-white py-2 pl-9 pr-4 text-xs text-[#1A2E4C] outline-none transition focus:border-[#1A2E4C]"
                         />
                       </div>
                     )}
                   </div>
+
+                  {/* Quick Linha Filter Pills — Mobile-friendly */}
+                  {availableLinhas.length > 1 && (
+                    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+                      {["Todos", ...availableLinhas].map((linha) => {
+                        const active = saborLinhaFilter === linha;
+                        return (
+                          <button
+                            key={linha}
+                            type="button"
+                            onClick={() => setSaborLinhaFilter(linha)}
+                            className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                              active
+                                ? "bg-[#1A2E4C] text-[#FAF6F0]"
+                                : "border border-[#E5DBCC] bg-white text-[#52627A] hover:border-[#C59B5F] hover:text-[#1A2E4C]"
+                            }`}
+                          >
+                            {linha === "Todos" ? "Todos os sabores" : linha}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {groupedSabores.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-[#DFD2BE] p-8 text-center text-sm text-[#52627A]">
@@ -1042,7 +1240,7 @@ export function OrderWizard() {
                     </p>
                   </div>
 
-                  {/* Cobertura Inclusa — Editorial Callout */}
+                  {/* Cobertura Inclusa */}
                   <div className="rounded-xl border border-[#E5D7C1] border-l-[3px] border-l-[#C59B5F] bg-[#FAF6F0] p-5">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <h3 className="font-serif text-xl font-semibold text-[#1A2E4C]">
@@ -1196,9 +1394,8 @@ export function OrderWizard() {
                     <strong className="font-semibold">
                       Encomende com antecedência:
                     </strong>{" "}
-                    toda a produção é feita de forma artesanal e sob demanda. A
-                    disponibilidade da data será confirmada diretamente no
-                    WhatsApp.
+                    pedimos pelo menos 24h (ideal 48h). Para reservar a data,
+                    solicitamos 50% de sinal no fechamento pelo WhatsApp.
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1324,8 +1521,8 @@ export function OrderWizard() {
             </div>
           </div>
 
-          {/* Right Column: Signature Atelier Receipt */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-24">
+          {/* Right Column: Signature Atelier Receipt (Desktop) */}
+          <aside className="hidden lg:col-span-4 lg:sticky lg:top-24 lg:block">
             <div className="overflow-hidden rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] shadow-atelier">
               <div className="border-b border-[#EFE7DB] px-6 py-5">
                 <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#946F38]">
@@ -1341,76 +1538,7 @@ export function OrderWizard() {
                 </div>
               </div>
 
-              <dl className="divide-y divide-dashed divide-[#EAE0D0] px-6 py-2 text-xs">
-                <div className="flex items-baseline justify-between gap-3 py-3">
-                  <dt className="text-[#52627A]">Produto</dt>
-                  <dd className="text-right font-semibold text-[#1A2E4C]">
-                    {selectedProduto?.nome ?? "—"}
-                  </dd>
-                </div>
-
-                <div className="flex items-baseline justify-between gap-3 py-3">
-                  <dt className="text-[#52627A]">Massa</dt>
-                  <dd className="text-right font-semibold text-[#1A2E4C]">
-                    {selectedMassa?.nome ?? "—"}
-                  </dd>
-                </div>
-
-                <div className="flex items-start justify-between gap-3 py-3">
-                  <dt className="text-[#52627A]">Recheio</dt>
-                  <dd className="text-right">
-                    {selectedSabor ? (
-                      <>
-                        <span className="font-semibold text-[#1A2E4C]">
-                          {selectedSabor.nome}
-                        </span>
-                        <span className="mt-0.5 block text-[11px] text-[#946F38]">
-                          {selectedSabor.subcategoria || "Tradicional"} •{" "}
-                          {formatTipoCobrancaBadge(
-                            selectedSabor.preco,
-                            selectedSabor.tipo_cobranca
-                          )}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-[#52627A]">—</span>
-                    )}
-                  </dd>
-                </div>
-
-                <div className="flex items-start justify-between gap-3 py-3">
-                  <dt className="text-[#52627A]">Cobertura</dt>
-                  <dd className="text-right font-semibold text-[#1A2E4C]">
-                    {selectedCobertura?.nome ?? "Chantilly artesanal"}
-                  </dd>
-                </div>
-
-                {selectedAdicionais.length > 0 && (
-                  <div className="py-3">
-                    <dt className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#946F38]">
-                      Adicionais
-                    </dt>
-                    <dd className="space-y-1.5">
-                      {selectedAdicionais.map((add) => (
-                        <div
-                          key={add.id}
-                          className="flex items-baseline justify-between gap-2 text-xs tabular-nums"
-                        >
-                          <span className="text-[#1A2E4C]">{add.nome}</span>
-                          <span className="shrink-0 font-semibold text-[#946F38]">
-                            {add.tipo_cobranca === "sob_consulta"
-                              ? "A combinar"
-                              : formatTipoCobrancaBadge(
-                                  add.preco,
-                                  add.tipo_cobranca
-                                )}
-                          </span>
-                        </div>
-                      ))}
-                    </dd>
-                  </div>
-                )}
-              </dl>
+              {summaryDetails}
 
               <div className="bg-[#1A2E4C] px-6 py-5 text-[#FAF6F0]">
                 <div className="flex items-baseline justify-between gap-2">
@@ -1433,18 +1561,156 @@ export function OrderWizard() {
         </div>
       </section>
 
-      {/* Mobile Sticky Bottom Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#E8DFD1] bg-[#FFFDF9]/95 px-4 py-3 shadow-lg backdrop-blur-md lg:hidden">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#946F38]">
-              Estimado
-              {pricing.temItensSobConsulta ? " + taxa a combinar" : ""}
-            </p>
-            <p className="font-serif text-2xl font-semibold leading-none tabular-nums text-[#1A2E4C]">
-              {formatCurrency(pricing.total)}
-            </p>
+      {/* Galeria de Criações Reais (gerenciada pelo /admin) */}
+      {vitrine.galeria.length > 0 && (
+        <section className="border-t border-[#E8DFD1] bg-[#FFFDF9]/75 py-14 sm:py-16">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#946F38]">
+                @deliciasdacarla82
+              </p>
+              <h2 className="mt-2 font-serif text-3xl font-semibold text-[#1A2E4C] sm:text-4xl">
+                Criações recentes do ateliê
+              </h2>
+            </div>
+
+            <div className="mt-9 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {vitrine.galeria.map((foto) => (
+                <figure
+                  key={foto.id}
+                  className="group overflow-hidden rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] shadow-atelier"
+                >
+                  <div className="overflow-hidden">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={foto.url}
+                      alt={foto.legenda || "Bolo artesanal Delícias da Carla"}
+                      className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  {foto.legenda && (
+                    <figcaption className="px-4 py-3 text-center font-serif text-base font-medium text-[#1A2E4C]">
+                      {foto.legenda}
+                    </figcaption>
+                  )}
+                </figure>
+              ))}
+            </div>
           </div>
+        </section>
+      )}
+
+      {/* Depoimentos de Clientes (gerenciados pelo /admin) */}
+      {vitrine.depoimentos.length > 0 && (
+        <section className="border-t border-[#E8DFD1] py-14 sm:py-16">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#946F38]">
+                Avaliações Reais
+              </p>
+              <h2 className="mt-2 font-serif text-3xl font-semibold text-[#1A2E4C] sm:text-4xl">
+                Carinho de quem já provou
+              </h2>
+            </div>
+
+            <div className="mt-9 grid grid-cols-1 gap-5 md:grid-cols-3">
+              {vitrine.depoimentos.map((dep) => (
+                <blockquote
+                  key={dep.id}
+                  className="flex flex-col justify-between rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier"
+                >
+                  <div>
+                    <Quote className="h-5 w-5 text-[#C59B5F]" />
+                    <p className="mt-3 text-sm leading-relaxed text-[#1A2E4C]">
+                      &ldquo;{dep.texto}&rdquo;
+                    </p>
+                  </div>
+                  <footer className="mt-5 border-t border-[#EFE7DB] pt-3">
+                    <p className="font-serif text-lg font-semibold text-[#1A2E4C]">
+                      {dep.cliente}
+                    </p>
+                    {dep.produto && (
+                      <p className="text-[11px] font-medium text-[#946F38]">
+                        {dep.produto}
+                      </p>
+                    )}
+                  </footer>
+                </blockquote>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Mobile Bottom Sheet Drawer (Resumo expansível) */}
+      {mobileSummaryOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end bg-[#1A2E4C]/45 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileSummaryOpen(false)}
+        >
+          <div
+            className="animate-sheet-up max-h-[80vh] w-full overflow-y-auto rounded-t-3xl border-t border-[#E8DFD1] bg-[#FFFDF9] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#EFE7DB] px-6 py-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#946F38]">
+                  Comanda do Ateliê •{" "}
+                  {isWeightValid ? formatWeight(pesoKg) : "—"}
+                </p>
+                <h3 className="font-serif text-2xl font-semibold text-[#1A2E4C]">
+                  Resumo do Pedido
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar resumo"
+                onClick={() => setMobileSummaryOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E8DFD1] bg-[#FAF6F0] text-[#1A2E4C]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {summaryDetails}
+
+            <div className="bg-[#1A2E4C] px-6 py-5 text-[#FAF6F0]">
+              <div className="flex items-baseline justify-between">
+                <span className="text-[11px] uppercase tracking-[0.16em] text-[#FAF6F0]/75">
+                  Valor estimado
+                </span>
+                <span className="font-serif text-3xl font-semibold tabular-nums">
+                  {formatCurrency(pricing.total)}
+                </span>
+              </div>
+              {pricing.temItensSobConsulta && (
+                <p className="mt-2 text-[11px] text-[#E8CFA6]">
+                  + Itens sob consulta com taxa personalizada a confirmar no
+                  WhatsApp.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Sticky Bottom Bar with "Ver resumo" trigger */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E8DFD1] bg-[#FFFDF9]/95 px-4 py-3 shadow-lg backdrop-blur-md lg:hidden">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setMobileSummaryOpen(true)}
+            className="flex flex-col items-start text-left"
+          >
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#946F38]">
+              Ver resumo
+              <ChevronUp className="h-3 w-3" />
+            </span>
+            <span className="font-serif text-2xl font-semibold leading-none tabular-nums text-[#1A2E4C]">
+              {formatCurrency(pricing.total)}
+            </span>
+          </button>
+
           {step < 5 ? (
             <button
               type="button"
@@ -1456,9 +1722,13 @@ export function OrderWizard() {
               <ArrowRight className="h-3.5 w-3.5 text-[#E8CFA6]" />
             </button>
           ) : (
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#946F38]">
-              Etapa final
-            </span>
+            <button
+              type="button"
+              onClick={() => setMobileSummaryOpen(true)}
+              className="rounded-full border border-[#DFD2BE] bg-[#FAF6F0] px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#1A2E4C]"
+            >
+              Conferir pedido
+            </button>
           )}
         </div>
       </div>

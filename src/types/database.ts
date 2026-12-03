@@ -88,6 +88,26 @@ export interface Configuracao {
   descricao: string | null;
 }
 
+export interface GaleriaFoto {
+  id: string;
+  url: string;
+  legenda: string;
+}
+
+export interface Depoimento {
+  id: string;
+  cliente: string;
+  texto: string;
+  produto?: string;
+}
+
+export interface VitrineConfig {
+  heroFotoUrl: string;
+  heroFotoLegenda: string;
+  galeria: GaleriaFoto[];
+  depoimentos: Depoimento[];
+}
+
 export const STATUS_PEDIDO_OPTIONS: StatusPedido[] = [
   "Pendente",
   "Confirmado",

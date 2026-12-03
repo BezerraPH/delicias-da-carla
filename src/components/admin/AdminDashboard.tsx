@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Session } from "@supabase/supabase-js";
 import {
-  CakeSlice,
   ExternalLink,
+  Image as ImageIcon,
   Loader2,
   LogOut,
   MessageSquareText,
@@ -17,8 +17,9 @@ import { AdminLogin } from "@/components/admin/AdminLogin";
 import { SalesTab } from "@/components/admin/SalesTab";
 import { CatalogTab } from "@/components/admin/CatalogTab";
 import { SettingsTab } from "@/components/admin/SettingsTab";
+import { ShowcaseTab } from "@/components/admin/ShowcaseTab";
 
-type AdminTabId = "vendas" | "cardapio" | "configuracoes";
+type AdminTabId = "vendas" | "cardapio" | "vitrine" | "configuracoes";
 
 const TABS: {
   id: AdminTabId;
@@ -27,6 +28,7 @@ const TABS: {
 }[] = [
   { id: "vendas", label: "Vendas e Movimentação", icon: ShoppingBag },
   { id: "cardapio", label: "Gerenciar Cardápio", icon: UtensilsCrossed },
+  { id: "vitrine", label: "Fotos e Depoimentos", icon: ImageIcon },
   {
     id: "configuracoes",
     label: "Mensagem Padrão e WhatsApp",
@@ -90,8 +92,10 @@ export function AdminDashboard() {
       <header className="sticky top-0 z-30 border-b border-[#E8DFD1] bg-[#FFFDF9]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#1A2E4C] text-[#FAF6F0] ring-2 ring-[#C59B5F]/35">
-              <CakeSlice className="h-5 w-5 text-[#C59B5F]" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#C59B5F]/60 bg-[#1A2E4C] text-[#FAF6F0]">
+              <span className="font-serif text-base font-semibold italic text-[#E8CFA6]">
+                DC
+              </span>
             </div>
             <div>
               <h1 className="font-serif text-lg font-bold leading-tight text-[#1A2E4C]">
@@ -168,6 +172,7 @@ export function AdminDashboard() {
         {/* Active Tab Content */}
         {activeTab === "vendas" && <SalesTab />}
         {activeTab === "cardapio" && <CatalogTab />}
+        {activeTab === "vitrine" && <ShowcaseTab />}
         {activeTab === "configuracoes" && <SettingsTab />}
       </main>
     </div>
