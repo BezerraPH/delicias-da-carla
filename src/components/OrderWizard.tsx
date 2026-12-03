@@ -31,6 +31,7 @@ import {
   VITRINE_DEPOIMENTOS_KEY,
   VITRINE_FOTOS_KEY,
 } from "@/lib/vitrine";
+import { SweetsOrderBuilder } from "@/components/SweetsOrderBuilder";
 import type {
   Configuracao,
   OpcaoCatalogo,
@@ -70,6 +71,7 @@ export function OrderWizard() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [orderMode, setOrderMode] = useState<"tortas" | "doces">("tortas");
   const [step, setStep] = useState(1);
   const [selectedProdutoId, setSelectedProdutoId] = useState<string>("");
   const [pesoKg, setPesoKg] = useState<number>(1.5);
@@ -156,7 +158,11 @@ export function OrderWizard() {
     setCatalog(result.items);
     setVitrine(result.vitrine);
 
-    const produtosList = result.items.filter((i) => i.categoria === "produto");
+    const allProdutos = result.items.filter((i) => i.categoria === "produto");
+    const tortasOnly = allProdutos.filter(
+      (i) => !i.nome.toLowerCase().includes("bolo")
+    );
+    const produtosList = tortasOnly.length > 0 ? tortasOnly : allProdutos;
     const coberturasList = result.items.filter(
       (i) => i.categoria === "cobertura"
     );
@@ -189,10 +195,13 @@ export function OrderWizard() {
     };
   }, []);
 
-  const produtos = useMemo(
-    () => catalog.filter((i) => i.categoria === "produto"),
-    [catalog]
-  );
+  const produtos = useMemo(() => {
+    const all = catalog.filter((i) => i.categoria === "produto");
+    const tortasOnly = all.filter(
+      (i) => !i.nome.toLowerCase().includes("bolo")
+    );
+    return tortasOnly.length > 0 ? tortasOnly : all;
+  }, [catalog]);
   const massas = useMemo(
     () => catalog.filter((i) => i.categoria === "massa"),
     [catalog]
@@ -727,7 +736,7 @@ export function OrderWizard() {
                 Ateliê de Confeitaria • Sob Encomenda
               </p>
               <h1 className="mt-4 font-serif text-4xl font-medium leading-[1.08] tracking-tight text-[#FAF6F0] sm:text-5xl lg:text-6xl">
-                Bolos e tortas artesanais,{" "}
+                Tortas artesanais & doces gourmet,{" "}
                 <span className="italic text-[#E8CFA6]">
                   feitos para celebrar.
                 </span>
@@ -737,9 +746,9 @@ export function OrderWizard() {
                   hasHeroPhoto ? "" : "mx-auto"
                 }`}
               >
-                Personalize cada camada do seu pedido — do peso e da massa ao
-                recheio generoso e acabamento — com orçamento transparente em
-                tempo real.
+                Monte sua torta personalizada escolhendo peso, massa, recheio e
+                acabamentos — ou encomende nossos doces tradicionais,
+                brigadeiros gourmet e bem-casados.
               </p>
 
               <div
@@ -784,6 +793,49 @@ export function OrderWizard() {
         id="encomenda"
         className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-14 pt-10 sm:px-6 sm:pt-12 lg:pb-16"
       >
+        {/* Mode Switcher: Tortas Artesanais vs Doces Gourmet & Bem-Casados */}
+        <div className="mb-9 flex justify-center">
+          <div
+            role="tablist"
+            aria-label="Escolha o cardápio"
+            className="inline-flex w-full max-w-xl rounded-full border border-[#DFD2BE] bg-[#FFFDF9] p-1.5 shadow-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={orderMode === "tortas"}
+              onClick={() => setOrderMode("tortas")}
+              className={`flex-1 rounded-full px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] transition sm:text-[13px] ${
+                orderMode === "tortas"
+                  ? "bg-[#1A2E4C] text-[#FAF6F0] shadow-xs"
+                  : "text-[#52627A] hover:text-[#1A2E4C]"
+              }`}
+            >
+              Tortas Artesanais
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={orderMode === "doces"}
+              onClick={() => {
+                setOrderMode("doces");
+                setMobileSummaryOpen(false);
+              }}
+              className={`flex-1 rounded-full px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] transition sm:text-[13px] ${
+                orderMode === "doces"
+                  ? "bg-[#1A2E4C] text-[#FAF6F0] shadow-xs"
+                  : "text-[#52627A] hover:text-[#1A2E4C]"
+              }`}
+            >
+              Doces & Bem-Casados
+            </button>
+          </div>
+        </div>
+
+        {orderMode === "doces" ? (
+          <SweetsOrderBuilder />
+        ) : (
+          <>
         {/* Minimal Architectural Stepper */}
         <nav aria-label="Etapas da encomenda" className="mb-10">
           <div className="relative">
@@ -1235,7 +1287,7 @@ export function OrderWizard() {
                       Cobertura e adicionais
                     </h2>
                     <p className="mt-1.5 text-sm text-[#52627A]">
-                      Seu bolo já inclui acabamento artesanal. Se desejar,
+                      Sua torta já inclui acabamento artesanal. Se desejar,
                       selecione itens extras para personalizar ainda mais.
                     </p>
                   </div>
@@ -1559,6 +1611,8 @@ export function OrderWizard() {
             </div>
           </aside>
         </div>
+          </>
+        )}
       </section>
 
       {/* Galeria de Criações Reais (gerenciada pelo /admin) */}
@@ -1695,6 +1749,7 @@ export function OrderWizard() {
       )}
 
       {/* Mobile Sticky Bottom Bar with "Ver resumo" trigger */}
+      {orderMode === "tortas" && (
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E8DFD1] bg-[#FFFDF9]/95 px-4 py-3 shadow-lg backdrop-blur-md lg:hidden">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
           <button
@@ -1732,6 +1787,7 @@ export function OrderWizard() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

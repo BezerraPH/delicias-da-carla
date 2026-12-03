@@ -22,12 +22,15 @@ function InstagramIcon({ className }: { className?: string }) {
 export function BrandHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-[#E8DFD1]/85 bg-[#FAF6F0]/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
         <Link href="/" className="group flex items-center gap-3.5">
-          <div className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#C59B5F]/60 bg-[#1A2E4C] text-[#FAF6F0] transition-transform duration-300 group-hover:scale-[1.03]">
-            <span className="font-serif text-lg font-semibold italic tracking-tight text-[#E8CFA6]">
-              DC
-            </span>
+          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full ring-1 ring-[#C59B5F]/50 shadow-xs transition-transform duration-300 group-hover:scale-[1.03]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/logo.jpg"
+              alt="Logo Delícias da Carla Confeitaria"
+              className="h-full w-full object-cover"
+            />
           </div>
           <div className="flex flex-col">
             <span className="font-serif text-2xl font-semibold leading-none tracking-tight text-[#1A2E4C]">
@@ -44,7 +47,7 @@ export function BrandHeader() {
             href="#encomenda"
             className="hidden text-xs font-semibold uppercase tracking-[0.14em] text-[#52627A] transition hover:text-[#1A2E4C] md:inline-block"
           >
-            Monte seu Pedido
+            Fazer Encomenda
           </a>
           <a
             href="#duvidas"

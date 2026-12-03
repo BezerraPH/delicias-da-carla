@@ -423,7 +423,9 @@ export function SalesTab() {
 
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5B75]">
                       <span className="font-medium text-[#1A2E4C]">
-                        {pedido.produto} • {formatWeight(pedido.peso_kg)}
+                        {pedido.produto === "Doces Gourmet & Bem-Casados"
+                          ? pedido.produto
+                          : `${pedido.produto} • ${formatWeight(pedido.peso_kg)}`}
                       </span>
                       <span>
                         {pedido.sabor} ({pedido.categoria_sabor})

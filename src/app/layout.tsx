@@ -16,9 +16,13 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Delícias da Carla Confeitaria | Bolos e Tortas Artesanais sob Encomenda",
+  title:
+    "Delícias da Carla Confeitaria | Tortas Artesanais & Doces Gourmet sob Encomenda",
   description:
-    "Confeitaria artesanal sob encomenda (@deliciasdacarla82). Monte seu bolo ou torta personalizada escolhendo peso, massa, recheio e acabamentos especiais.",
+    "Confeitaria artesanal sob encomenda (@deliciasdacarla82). Encomende tortas artesanais no kg, doces tradicionais, brigadeiros gourmet e bem-casados para sua festa.",
+  icons: {
+    icon: "/images/logo.jpg",
+  },
 };
 
 export default function RootLayout({

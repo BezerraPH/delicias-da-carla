@@ -92,10 +92,13 @@ export function AdminDashboard() {
       <header className="sticky top-0 z-30 border-b border-[#E8DFD1] bg-[#FFFDF9]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#C59B5F]/60 bg-[#1A2E4C] text-[#FAF6F0]">
-              <span className="font-serif text-base font-semibold italic text-[#E8CFA6]">
-                DC
-              </span>
+            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full ring-1 ring-[#C59B5F]/50 shadow-xs">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/logo.jpg"
+                alt="Delícias da Carla Confeitaria"
+                className="h-full w-full object-cover"
+              />
             </div>
             <div>
               <h1 className="font-serif text-lg font-bold leading-tight text-[#1A2E4C]">

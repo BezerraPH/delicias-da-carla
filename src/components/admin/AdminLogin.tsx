@@ -58,10 +58,13 @@ export function AdminLogin() {
 
         <div className="rounded-3xl border border-[#E8DFD1] bg-[#FFFDF9] p-7 shadow-sm sm:p-9">
           <div className="mb-7 flex flex-col items-center text-center">
-            <div className="mb-3.5 flex h-13 w-13 items-center justify-center rounded-full border border-[#C59B5F]/60 bg-[#1A2E4C] text-[#FAF6F0]">
-              <span className="font-serif text-xl font-semibold italic text-[#E8CFA6]">
-                DC
-              </span>
+            <div className="mb-3.5 h-16 w-16 overflow-hidden rounded-full ring-1 ring-[#C59B5F]/50 shadow-xs">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/logo.jpg"
+                alt="Delícias da Carla Confeitaria"
+                className="h-full w-full object-cover"
+              />
             </div>
             <h1 className="font-serif text-3xl font-semibold text-[#1A2E4C]">
               Painel Administrativo

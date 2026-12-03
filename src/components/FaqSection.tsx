@@ -20,9 +20,9 @@ const FAQ_ITEMS = [
       "Você pode retirar no local ou solicitar entrega via aplicativo (99, Uber Flash, entre outros), com a corrida por conta do cliente.",
   },
   {
-    question: "Como conservar o bolo até a festa?",
+    question: "Como conservar a torta e os doces até a festa?",
     answer:
-      "Mantenha o bolo ou torta sempre em geladeira até o momento de servir, preservando o frescor do recheio e o acabamento artesanal em chantilly.",
+      "Mantenha a torta sempre em geladeira até o momento de servir, preservando o frescor do recheio e o acabamento artesanal em chantilly.",
   },
 ] as const;
 
