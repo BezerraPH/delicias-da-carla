@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowDown,
@@ -29,6 +29,9 @@ import type {
 } from "@/types/database";
 
 const FALLBACK_WHATSAPP = "5581996140784";
+const SWEETS_DRAFT_KEY = "delicias_carla_sweets_draft_v1";
+
+type TipoEntrega = "Retirada no local" | "Entrega via App (99 / Uber)";
 
 interface SweetsSelectorPanelsProps {
   config: SweetsMenuConfig;
@@ -368,13 +371,51 @@ interface SweetsOrderBuilderProps {
 export function SweetsOrderBuilder({
   sweetsConfig = DEFAULT_SWEETS_CONFIG,
 }: SweetsOrderBuilderProps) {
-  const [selection, setSelection] = useState<SweetsSelectionState>(
-    EMPTY_SWEETS_SELECTION
-  );
+  const [selection, setSelection] = useState<SweetsSelectionState>(() => {
+    if (typeof window === "undefined") return EMPTY_SWEETS_SELECTION;
+    try {
+      const raw = window.localStorage.getItem(SWEETS_DRAFT_KEY);
+      if (!raw) return EMPTY_SWEETS_SELECTION;
+      const parsed = JSON.parse(raw) as { selection?: SweetsSelectionState };
+      return parsed.selection ?? EMPTY_SWEETS_SELECTION;
+    } catch {
+      return EMPTY_SWEETS_SELECTION;
+    }
+  });
 
-  const [clienteNome, setClienteNome] = useState("");
+  const [clienteNome, setClienteNome] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      const raw = window.localStorage.getItem(SWEETS_DRAFT_KEY);
+      return raw ? (JSON.parse(raw).clienteNome ?? "") : "";
+    } catch {
+      return "";
+    }
+  });
   const [dataEntrega, setDataEntrega] = useState("");
-  const [observacoes, setObservacoes] = useState("");
+  const [tipoEntrega, setTipoEntrega] = useState<TipoEntrega>(
+    "Retirada no local"
+  );
+  const [observacoes, setObservacoes] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      const raw = window.localStorage.getItem(SWEETS_DRAFT_KEY);
+      return raw ? (JSON.parse(raw).observacoes ?? "") : "";
+    } catch {
+      return "";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SWEETS_DRAFT_KEY,
+        JSON.stringify({ selection, clienteNome, observacoes })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [selection, clienteNome, observacoes]);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -394,7 +435,13 @@ export function SweetsOrderBuilder({
     setSelection(EMPTY_SWEETS_SELECTION);
     setClienteNome("");
     setDataEntrega("");
+    setTipoEntrega("Retirada no local");
     setObservacoes("");
+    try {
+      window.localStorage.removeItem(SWEETS_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -432,6 +479,13 @@ export function SweetsOrderBuilder({
 
       const saborResumo = summary.lines.map((l) => l.label).join(" + ");
 
+      const observacoesCompletas = [
+        `Modalidade: ${tipoEntrega}`,
+        observacoes.trim(),
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
       const orderInsert: PedidoInsert = {
         cliente_nome: clienteNome.trim(),
         data_entrega: dataEntrega.trim(),
@@ -445,7 +499,7 @@ export function SweetsOrderBuilder({
             ? `${sweetsConfig.gourmet.opcionalBicoTexto} (Taxa adicional)`
             : "Padrão do Ateliê",
         adicionais: adicionaisPayload,
-        observacoes: observacoes.trim(),
+        observacoes: observacoesCompletas,
         valor_estimado: Number(summary.total.toFixed(2)),
         tem_itens_sob_consulta: summary.temSobConsulta,
         status: "Pendente",
@@ -482,7 +536,8 @@ export function SweetsOrderBuilder({
 
       let message = `Olá, *Delícias da Carla*! Gostaria de encomendar do *Cardápio de Doces Gourmet*:\n\n`;
       message += `*Cliente:* ${clienteNome.trim()}\n`;
-      message += `*Data desejada:* ${dataEntrega.trim()}\n\n`;
+      message += `*Data desejada:* ${dataEntrega.trim()}\n`;
+      message += `*Recebimento:* ${tipoEntrega}\n\n`;
       message += `*Itens selecionados:*\n${itemsBullets}\n`;
 
       if (selection.qtdGourmet > 0 && selection.comBicoEspecial) {
@@ -506,6 +561,11 @@ export function SweetsOrderBuilder({
       )}`;
 
       setCompleted({ whatsappUrl, messagePreview: message });
+      try {
+        window.localStorage.removeItem(SWEETS_DRAFT_KEY);
+      } catch {
+        // ignore
+      }
       window.open(whatsappUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
       setSubmitError(
@@ -618,6 +678,36 @@ export function SweetsOrderBuilder({
               />
 
               <div>
+                <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]">
+                  Como prefere receber?
+                </span>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {(
+                    [
+                      "Retirada no local",
+                      "Entrega via App (99 / Uber)",
+                    ] as const
+                  ).map((opt) => {
+                    const active = tipoEntrega === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setTipoEntrega(opt)}
+                        className={`rounded-xl border px-4 py-2.5 text-left text-xs font-semibold transition ${
+                          active
+                            ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
+                            : "border-[#E2D7C6] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <label
                   htmlFor="doces-obs"
                   className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]"
@@ -725,6 +815,11 @@ export function SweetsOrderBuilder({
                   {formatCurrency(summary.total)}
                 </span>
               </div>
+              {summary.total > 0 && (
+                <p className="mt-1.5 text-right text-[11px] font-medium tabular-nums text-[#E8CFA6]">
+                  Sinal de 50% para reserva: {formatCurrency(summary.total / 2)}
+                </p>
+              )}
               {summary.temSobConsulta && (
                 <p className="mt-2.5 border-t border-[#FAF6F0]/15 pt-2.5 text-[11px] leading-relaxed text-[#E8CFA6]">
                   + Itens com taxa adicional ou valor &ldquo;a partir de&rdquo;

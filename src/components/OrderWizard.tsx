@@ -9,6 +9,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ExternalLink,
   Loader2,
@@ -18,6 +20,7 @@ import {
   Search,
   Sparkles,
   X,
+  ZoomIn,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import {
@@ -73,6 +76,34 @@ const STEPS = [
 ] as const;
 
 const SUBCATEGORIA_ORDER = ["Tradicional", "Especial", "Premium"];
+const TORTA_DRAFT_KEY = "delicias_carla_torta_draft_v1";
+
+type TipoEntrega = "Retirada no local" | "Entrega via App (99 / Uber)";
+
+interface TortaDraft {
+  step: number;
+  selectedProdutoId: string;
+  pesoKg: number;
+  pesoInput: string;
+  selectedMassaId: string;
+  selectedSaborId: string;
+  selectedCoberturaId: string;
+  selectedAdicionaisIds: string[];
+  comboSweets: SweetsSelectionState;
+  clienteNome: string;
+  tipoEntrega: TipoEntrega;
+  observacoes: string;
+}
+
+function readTortaDraft(): Partial<TortaDraft> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(TORTA_DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as Partial<TortaDraft>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function getSubcategoriaOrder(sub: string): number {
   const idx = SUBCATEGORIA_ORDER.findIndex(
@@ -91,27 +122,88 @@ export function OrderWizard() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [orderMode, setOrderMode] = useState<"tortas" | "doces">("tortas");
-  const [step, setStep] = useState(1);
-  const [selectedProdutoId, setSelectedProdutoId] = useState<string>("");
-  const [pesoKg, setPesoKg] = useState<number>(1.5);
-  const [pesoInput, setPesoInput] = useState<string>("1.5");
-  const [selectedMassaId, setSelectedMassaId] = useState<string>("");
-  const [selectedSaborId, setSelectedSaborId] = useState<string>("");
+  const [step, setStep] = useState(() => {
+    const d = readTortaDraft();
+    return typeof d.step === "number" && d.step >= 1 && d.step <= 5
+      ? d.step
+      : 1;
+  });
+  const [selectedProdutoId, setSelectedProdutoId] = useState<string>(
+    () => readTortaDraft().selectedProdutoId ?? ""
+  );
+  const [pesoKg, setPesoKg] = useState<number>(
+    () => readTortaDraft().pesoKg ?? 1.5
+  );
+  const [pesoInput, setPesoInput] = useState<string>(
+    () => readTortaDraft().pesoInput ?? "1.5"
+  );
+  const [selectedMassaId, setSelectedMassaId] = useState<string>(
+    () => readTortaDraft().selectedMassaId ?? ""
+  );
+  const [selectedSaborId, setSelectedSaborId] = useState<string>(
+    () => readTortaDraft().selectedSaborId ?? ""
+  );
   const [saborSearch, setSaborSearch] = useState<string>("");
   const [saborLinhaFilter, setSaborLinhaFilter] = useState<string>("Todos");
-  const [selectedCoberturaId, setSelectedCoberturaId] = useState<string>("");
+  const [selectedCoberturaId, setSelectedCoberturaId] = useState<string>(
+    () => readTortaDraft().selectedCoberturaId ?? ""
+  );
   const [selectedAdicionaisIds, setSelectedAdicionaisIds] = useState<string[]>(
-    []
+    () => readTortaDraft().selectedAdicionaisIds ?? []
   );
   const [showComboSweets, setShowComboSweets] = useState(false);
   const [comboSweets, setComboSweets] = useState<SweetsSelectionState>(
-    EMPTY_SWEETS_SELECTION
+    () => readTortaDraft().comboSweets ?? EMPTY_SWEETS_SELECTION
   );
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const [clienteNome, setClienteNome] = useState("");
+  const [clienteNome, setClienteNome] = useState(
+    () => readTortaDraft().clienteNome ?? ""
+  );
   const [dataEntrega, setDataEntrega] = useState("");
-  const [observacoes, setObservacoes] = useState("");
+  const [tipoEntrega, setTipoEntrega] = useState<TipoEntrega>(
+    () => readTortaDraft().tipoEntrega ?? "Retirada no local"
+  );
+  const [observacoes, setObservacoes] = useState(
+    () => readTortaDraft().observacoes ?? ""
+  );
+
+  // Auto-save draft silently in localStorage
+  useEffect(() => {
+    try {
+      const draft: TortaDraft = {
+        step,
+        selectedProdutoId,
+        pesoKg,
+        pesoInput,
+        selectedMassaId,
+        selectedSaborId,
+        selectedCoberturaId,
+        selectedAdicionaisIds,
+        comboSweets,
+        clienteNome,
+        tipoEntrega,
+        observacoes,
+      };
+      window.localStorage.setItem(TORTA_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    step,
+    selectedProdutoId,
+    pesoKg,
+    pesoInput,
+    selectedMassaId,
+    selectedSaborId,
+    selectedCoberturaId,
+    selectedAdicionaisIds,
+    comboSweets,
+    clienteNome,
+    tipoEntrega,
+    observacoes,
+  ]);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -473,11 +565,17 @@ export function OrderWizard() {
     setComboSweets(EMPTY_SWEETS_SELECTION);
     setClienteNome("");
     setDataEntrega("");
+    setTipoEntrega("Retirada no local");
     setObservacoes("");
     setSaborSearch("");
     setSaborLinhaFilter("Todos");
     if (produtos.length > 0) setSelectedProdutoId(produtos[0].id);
     if (coberturas.length > 0) setSelectedCoberturaId(coberturas[0].id);
+    try {
+      window.localStorage.removeItem(TORTA_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
   }
 
   async function handleFinishOrder(e: React.FormEvent) {
@@ -535,6 +633,13 @@ export function OrderWizard() {
 
       const categoriaSabor = selectedSabor.subcategoria?.trim() || "Tradicional";
 
+      const observacoesCompletas = [
+        `Modalidade: ${tipoEntrega}`,
+        observacoes.trim(),
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
       const orderInsert: PedidoInsert = {
         cliente_nome: clienteNome.trim(),
         data_entrega: dataEntrega.trim(),
@@ -545,7 +650,7 @@ export function OrderWizard() {
         categoria_sabor: categoriaSabor,
         cobertura: coberturaNome,
         adicionais: adicionaisPayload,
-        observacoes: observacoes.trim(),
+        observacoes: observacoesCompletas,
         valor_estimado: Number(pricing.total.toFixed(2)),
         tem_itens_sob_consulta: pricing.temItensSobConsulta,
         status: "Pendente",
@@ -585,7 +690,7 @@ export function OrderWizard() {
         categoriaSabor,
         cobertura: coberturaNome,
         adicionais: adicionaisPayload,
-        observacoes: observacoes.trim(),
+        observacoes: observacoesCompletas,
         valorEstimado: Number(pricing.total.toFixed(2)),
         temItensSobConsulta: pricing.temItensSobConsulta,
       });
@@ -600,6 +705,12 @@ export function OrderWizard() {
         total: pricing.total,
         temSobConsulta: pricing.temItensSobConsulta,
       });
+
+      try {
+        window.localStorage.removeItem(TORTA_DRAFT_KEY);
+      } catch {
+        // ignore
+      }
 
       window.open(whatsappUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
@@ -1005,6 +1116,53 @@ export function OrderWizard() {
             })}
           </ol>
         </nav>
+
+        {/* Chips do que já foi escolhido (acesso rápido para voltar e editar) */}
+        {step > 1 && (
+          <div className="mb-5 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#946F38]">
+              Escolhido:
+            </span>
+            {isWeightValid && (
+              <button
+                type="button"
+                onClick={() => goToStep(1)}
+                className="rounded-full border border-[#E2D7C6] bg-[#FFFDF9] px-3 py-1 text-xs font-semibold text-[#1A2E4C] transition hover:border-[#C59B5F]"
+              >
+                {formatWeight(pesoKg)}
+              </button>
+            )}
+            {selectedMassa && (
+              <button
+                type="button"
+                onClick={() => goToStep(2)}
+                className="rounded-full border border-[#E2D7C6] bg-[#FFFDF9] px-3 py-1 text-xs font-semibold text-[#1A2E4C] transition hover:border-[#C59B5F]"
+              >
+                Massa: {selectedMassa.nome}
+              </button>
+            )}
+            {selectedSabor && (
+              <button
+                type="button"
+                onClick={() => goToStep(3)}
+                className="rounded-full border border-[#E2D7C6] bg-[#FFFDF9] px-3 py-1 text-xs font-semibold text-[#1A2E4C] transition hover:border-[#C59B5F]"
+              >
+                {selectedSabor.nome}
+              </button>
+            )}
+            {(selectedAdicionais.length > 0 || comboSweetsSummary.hasItems) && (
+              <button
+                type="button"
+                onClick={() => goToStep(4)}
+                className="rounded-full border border-[#DFC79F] bg-[#FAF3E6] px-3 py-1 text-xs font-semibold text-[#946F38] transition hover:border-[#1A2E4C]"
+              >
+                +{" "}
+                {selectedAdicionais.length + comboSweetsSummary.lines.length}{" "}
+                extra(s)
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Main 2-column Atelier Layout */}
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
@@ -1624,6 +1782,36 @@ export function OrderWizard() {
                       idPrefix="torta"
                       onChangeFormatted={setDataEntrega}
                     />
+
+                    <div>
+                      <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-[#1A2E4C]">
+                        Como prefere receber?
+                      </span>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {(
+                          [
+                            "Retirada no local",
+                            "Entrega via App (99 / Uber)",
+                          ] as const
+                        ).map((opt) => {
+                          const active = tipoEntrega === opt;
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => setTipoEntrega(opt)}
+                              className={`rounded-xl border px-4 py-2.5 text-left text-xs font-semibold transition ${
+                                active
+                                  ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
+                                  : "border-[#E2D7C6] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
 
                   <div>
@@ -1739,6 +1927,12 @@ export function OrderWizard() {
                     {formatCurrency(pricing.total)}
                   </span>
                 </div>
+                {pricing.total > 0 && (
+                  <p className="mt-1.5 text-right text-[11px] font-medium tabular-nums text-[#E8CFA6]">
+                    Sinal de 50% para reserva:{" "}
+                    {formatCurrency(pricing.total / 2)}
+                  </p>
+                )}
                 {pricing.temItensSobConsulta && (
                   <p className="mt-2.5 border-t border-[#FAF6F0]/15 pt-2.5 text-[11px] leading-relaxed text-[#E8CFA6]">
                     + Itens sob consulta com taxa personalizada a confirmar no
@@ -1767,19 +1961,27 @@ export function OrderWizard() {
             </div>
 
             <div className="mt-9 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {vitrine.galeria.map((foto) => (
+              {vitrine.galeria.map((foto, idx) => (
                 <figure
                   key={foto.id}
                   className="group overflow-hidden rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] shadow-atelier"
                 >
-                  <div className="overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setLightboxIndex(idx)}
+                    aria-label={`Ampliar foto: ${foto.legenda || "Criação do ateliê"}`}
+                    className="relative block w-full overflow-hidden text-left"
+                  >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={foto.url}
-                      alt={foto.legenda || "Bolo artesanal Delícias da Carla"}
+                      alt={foto.legenda || "Torta artesanal Delícias da Carla"}
                       className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                     />
-                  </div>
+                    <span className="absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center rounded-full bg-[#1A2E4C]/75 text-[#FAF6F0] opacity-85 backdrop-blur-xs transition group-hover:opacity-100">
+                      <ZoomIn className="h-4 w-4" />
+                    </span>
+                  </button>
                   {foto.legenda && (
                     <figcaption className="px-4 py-3 text-center font-serif text-base font-medium text-[#1A2E4C]">
                       {foto.legenda}
@@ -1875,6 +2077,11 @@ export function OrderWizard() {
                   {formatCurrency(pricing.total)}
                 </span>
               </div>
+              {pricing.total > 0 && (
+                <p className="mt-1.5 text-right text-[11px] font-medium tabular-nums text-[#E8CFA6]">
+                  Sinal de 50% para reserva: {formatCurrency(pricing.total / 2)}
+                </p>
+              )}
               {pricing.temItensSobConsulta && (
                 <p className="mt-2 text-[11px] text-[#E8CFA6]">
                   + Itens sob consulta com taxa personalizada a confirmar no
@@ -1883,6 +2090,79 @@ export function OrderWizard() {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Fullscreen Lightbox for Gallery Photos */}
+      {lightboxIndex !== null && vitrine.galeria[lightboxIndex] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A2E4C]/92 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxIndex(null)}
+        >
+          <button
+            type="button"
+            aria-label="Fechar foto ampliada"
+            onClick={() => setLightboxIndex(null)}
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          {vitrine.galeria.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Foto anterior"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) =>
+                    prev === null
+                      ? null
+                      : (prev - 1 + vitrine.galeria.length) %
+                        vitrine.galeria.length
+                  );
+                }}
+                className="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 sm:left-6"
+              >
+                <ChevronLeft className="h-6 w-6" />
+              </button>
+              <button
+                type="button"
+                aria-label="Próxima foto"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) =>
+                    prev === null ? null : (prev + 1) % vitrine.galeria.length
+                  );
+                }}
+                className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 sm:right-6"
+              >
+                <ChevronRight className="h-6 w-6" />
+              </button>
+            </>
+          )}
+
+          <figure
+            className="max-h-[88vh] max-w-4xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={vitrine.galeria[lightboxIndex].url}
+              alt={
+                vitrine.galeria[lightboxIndex].legenda ||
+                "Torta artesanal Delícias da Carla"
+              }
+              className="max-h-[78vh] w-auto rounded-2xl object-contain shadow-2xl"
+            />
+            {vitrine.galeria[lightboxIndex].legenda && (
+              <figcaption className="mt-3 text-center font-serif text-lg text-[#FAF6F0]">
+                {vitrine.galeria[lightboxIndex].legenda}
+              </figcaption>
+            )}
+          </figure>
         </div>
       )}
 

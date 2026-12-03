@@ -1,7 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, MessageCircle } from "lucide-react";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { sanitizePhoneNumber } from "@/lib/formatters";
+
+const FALLBACK_WHATSAPP = "5581996140784";
 
 const FAQ_ITEMS = [
   {
@@ -28,6 +32,39 @@ const FAQ_ITEMS = [
 
 export function FaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const [mensagem, setMensagem] = useState("");
+  const [whatsappPhone, setWhatsappPhone] = useState(FALLBACK_WHATSAPP);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    supabase
+      .from("configuracoes")
+      .select("valor")
+      .eq("chave", "whatsapp_numero")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        const cleaned = sanitizePhoneNumber(data?.valor ?? "");
+        if (cleaned) setWhatsappPhone(cleaned);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function handleSendQuestion(e: React.FormEvent) {
+    e.preventDefault();
+    const texto = mensagem.trim()
+      ? `Olá, *Delícias da Carla*! Tenho uma dúvida/comentário pelo site:\n\n${mensagem.trim()}`
+      : "Olá, *Delícias da Carla*! Vim pelo site e gostaria de tirar uma dúvida.";
+
+    const url = `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
+      texto
+    )}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+    setMensagem("");
+  }
 
   return (
     <section
@@ -78,6 +115,38 @@ export function FaqSection() {
             );
           })}
         </div>
+
+        {/* Deixe sua dúvida ou comentário */}
+        <form
+          onSubmit={handleSendQuestion}
+          className="mt-8 rounded-2xl border border-[#E5D7C1] bg-[#FAF6F0] p-5 shadow-xs sm:p-6"
+        >
+          <div className="text-center sm:text-left">
+            <p className="font-serif text-2xl font-semibold text-[#1A2E4C]">
+              Ainda tem alguma dúvida ou comentário?
+            </p>
+            <p className="mt-1 text-xs text-[#52627A]">
+              Escreva abaixo e envie direto para o WhatsApp da Carla.
+            </p>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+            <input
+              type="text"
+              value={mensagem}
+              onChange={(e) => setMensagem(e.target.value)}
+              placeholder="Ex.: Gostaria de saber se há vaga para sábado..."
+              className="flex-1 rounded-full border border-[#E2D7C6] bg-white px-4 py-2.5 text-sm text-[#1A2E4C] outline-none transition focus:border-[#1A2E4C]"
+            />
+            <button
+              type="submit"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#1A2E4C] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#FAF6F0] transition hover:bg-[#122138]"
+            >
+              <MessageCircle className="h-4 w-4 text-[#E8CFA6]" />
+              Deixe sua dúvida ou comentário
+            </button>
+          </div>
+        </form>
       </div>
     </section>
   );

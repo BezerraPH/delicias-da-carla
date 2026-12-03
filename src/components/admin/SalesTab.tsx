@@ -47,6 +47,9 @@ export function SalesTab() {
   const [error, setError] = useState<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<string>("Todos");
+  const [periodFilter, setPeriodFilter] = useState<"mes" | "30d" | "tudo">(
+    "mes"
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -168,17 +171,40 @@ export function SalesTab() {
     };
   }, []);
 
+  // Orders filtered by selected period for KPI cards
+  const periodPedidos = useMemo(() => {
+    if (periodFilter === "tudo") return pedidos;
+    const now = new Date();
+    if (periodFilter === "mes") {
+      const month = now.getMonth();
+      const year = now.getFullYear();
+      return pedidos.filter((p) => {
+        const d = new Date(p.criado_em);
+        return d.getMonth() === month && d.getFullYear() === year;
+      });
+    }
+    const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    return pedidos.filter((p) => new Date(p.criado_em) >= cutoff);
+  }, [pedidos, periodFilter]);
+
+  const periodLabel =
+    periodFilter === "mes"
+      ? "neste mês"
+      : periodFilter === "30d"
+        ? "nos últimos 30 dias"
+        : "no histórico total";
+
   // Summary metrics
   const metrics = useMemo(() => {
-    const validOrders = pedidos.filter((p) => p.status !== "Cancelado");
+    const validOrders = periodPedidos.filter((p) => p.status !== "Cancelado");
     const faturamentoTotal = validOrders.reduce(
       (acc, p) => acc + (p.valor_final ?? p.valor_estimado),
       0
     );
-    const totalPedidos = pedidos.length;
+    const totalPedidos = periodPedidos.length;
     const ticketMedio =
       validOrders.length > 0 ? faturamentoTotal / validOrders.length : 0;
-    const pedidosPendentes = pedidos.filter(
+    const pedidosPendentes = periodPedidos.filter(
       (p) => p.status === "Pendente"
     ).length;
 
@@ -189,12 +215,12 @@ export function SalesTab() {
       ticketMedio,
       pedidosPendentes,
     };
-  }, [pedidos]);
+  }, [periodPedidos]);
 
   // Filtered list
   const filteredPedidos = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return pedidos.filter((p) => {
+    return periodPedidos.filter((p) => {
       const matchesStatus =
         statusFilter === "Todos" || p.status === statusFilter;
       if (!matchesStatus) return false;
@@ -207,7 +233,7 @@ export function SalesTab() {
         p.produto.toLowerCase().includes(query)
       );
     });
-  }, [pedidos, statusFilter, searchQuery]);
+  }, [periodPedidos, statusFilter, searchQuery]);
 
   async function handleStatusChange(id: string, newStatus: StatusPedido) {
     setUpdatingStatusId(id);
@@ -292,6 +318,35 @@ export function SalesTab() {
 
   return (
     <div className="space-y-6">
+      {/* Period Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#9B753D]">
+          Resumo financeiro ({periodLabel})
+        </p>
+        <div className="inline-flex rounded-full border border-[#E8DFD1] bg-[#FFFDF9] p-1">
+          {(
+            [
+              { id: "mes", label: "Este mês" },
+              { id: "30d", label: "Últimos 30 dias" },
+              { id: "tudo", label: "Tudo" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setPeriodFilter(opt.id)}
+              className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                periodFilter === opt.id
+                  ? "bg-[#1A2E4C] text-[#FAF6F0]"
+                  : "text-[#4A5B75] hover:text-[#1A2E4C]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-5 shadow-xs">
@@ -324,7 +379,7 @@ export function SalesTab() {
             {metrics.totalPedidos}
           </p>
           <p className="mt-1 text-xs text-[#4A5B75]">
-            Histórico completo registrado
+            Registrados {periodLabel}
           </p>
         </div>
 
