@@ -96,12 +96,24 @@ export function SweetsSelectorPanels({
   }
 
   const cardClass = compact
-    ? "rounded-xl border border-[#E8DFD1] bg-white p-4 sm:p-5"
-    : "rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier sm:p-7";
+    ? "animate-card-in rounded-xl border border-[#E8DFD1] bg-white p-4 transition-shadow duration-300 hover:shadow-card-hover sm:p-5"
+    : "animate-card-in rounded-2xl border border-[#E8DFD1] bg-[#FFFDF9] p-6 shadow-atelier transition-shadow duration-300 hover:shadow-card-hover sm:p-7";
 
   const headingClass = compact
     ? "mt-0.5 font-serif text-2xl font-semibold text-[#1A2E4C]"
     : "mt-1 font-serif text-3xl font-semibold text-[#1A2E4C]";
+
+  const bemCasadosPorSabor = config.bemCasados.reduce<
+    { sabor: string; opcoes: typeof config.bemCasados }[]
+  >((grupos, opcao) => {
+    const grupo = grupos.find((item) => item.sabor === opcao.sabor);
+    if (grupo) {
+      grupo.opcoes.push(opcao);
+    } else {
+      grupos.push({ sabor: opcao.sabor, opcoes: [opcao] });
+    }
+    return grupos;
+  }, []);
 
   return (
     <div className={compact ? "space-y-4" : "space-y-6"}>
@@ -299,63 +311,149 @@ export function SweetsSelectorPanels({
 
       {/* 3. Bem-Casados */}
       <div className={cardClass}>
-        <div className="border-b border-[#EFE7DB] pb-3.5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
-            Por unidade • Aniversários, Casamentos e Maternidades
+        <div className="flex flex-col gap-2 border-b border-[#EFE7DB] pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#946F38]">
+              Por unidade • Aniversários, Casamentos e Maternidades
+            </p>
+            <h3 className={headingClass}>Bem-Casados</h3>
+          </div>
+          <p className="max-w-xs text-xs leading-relaxed text-[#52627A] sm:text-right">
+            Escolha o sabor, a embalagem e a quantidade de cada combinação.
           </p>
-          <h3 className={headingClass}>Bem-Casados</h3>
         </div>
 
-        <div className="divide-y divide-[#EFE7DB]">
-          {config.bemCasados.map((opt) => {
-            const qty = selection.bemCasadosQtd[opt.id] ?? 0;
+        <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {bemCasadosPorSabor.map((grupo, grupoIndex) => {
+            const totalGrupo = grupo.opcoes.reduce(
+              (total, opcao) =>
+                total + (selection.bemCasadosQtd[opcao.id] ?? 0),
+              0
+            );
+
             return (
-              <div
-                key={opt.id}
-                className="flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+              <section
+                key={grupo.sabor}
+                className="animate-card-in overflow-hidden rounded-2xl border border-[#E8DFD1] bg-[#FAF6F0]/70"
+                style={{ animationDelay: `${grupoIndex * 90}ms` }}
+                aria-label={`Bem-casado ${grupo.sabor}`}
               >
-                <div>
-                  <p className="text-xs font-semibold text-[#1A2E4C] sm:text-sm">
-                    {opt.labelCurto}
-                  </p>
-                  <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#946F38]">
-                    {opt.aPartirDe ? "A partir de " : ""}
-                    {formatCurrency(opt.preco)} cada
-                  </p>
+                <div className="flex items-start justify-between gap-3 border-b border-[#EFE7DB] bg-[#FFFDF9]/80 px-4 py-3.5 sm:px-5">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#946F38]">
+                      Sabor
+                    </p>
+                    <h4 className="mt-0.5 font-serif text-xl font-semibold leading-tight text-[#1A2E4C]">
+                      {grupo.sabor}
+                    </h4>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold tabular-nums transition-all duration-300 ${
+                      totalGrupo > 0
+                        ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
+                        : "border-[#E5DBCC] bg-white text-[#52627A]"
+                    }`}
+                  >
+                    {totalGrupo} un.
+                  </span>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => updateBemCasado(opt.id, -5)}
-                    className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1 text-xs font-semibold text-[#52627A] hover:border-[#1A2E4C] hover:text-[#1A2E4C]"
-                  >
-                    -5
-                  </button>
-                  <input
-                    type="number"
-                    min={0}
-                    aria-label={`Quantidade de ${opt.labelCurto}`}
-                    value={qty}
-                    onChange={(e) => setBemCasadoExact(opt.id, e.target.value)}
-                    className="w-14 rounded-lg border border-[#E2D7C6] bg-white py-1 text-center text-sm font-semibold tabular-nums text-[#1A2E4C] outline-none focus:border-[#1A2E4C]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => updateBemCasado(opt.id, 5)}
-                    className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1 text-xs font-semibold text-[#1A2E4C] hover:border-[#1A2E4C]"
-                  >
-                    +5
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateBemCasado(opt.id, 10)}
-                    className="rounded-lg bg-[#1A2E4C] px-2.5 py-1 text-xs font-semibold text-[#FAF6F0] hover:bg-[#122138]"
-                  >
-                    +10
-                  </button>
+                <div className="space-y-3 p-3 sm:p-4">
+                  {grupo.opcoes.map((opt) => {
+                    const qty = selection.bemCasadosQtd[opt.id] ?? 0;
+                    const selected = qty > 0;
+
+                    return (
+                      <div
+                        key={opt.id}
+                        className={`rounded-xl border bg-white p-3.5 transition-all duration-300 sm:p-4 ${
+                          selected
+                            ? "-translate-y-0.5 border-[#C59B5F] shadow-card-hover ring-1 ring-[#C59B5F]/25"
+                            : "border-[#E8DFD1] hover:-translate-y-0.5 hover:border-[#DFC79F] hover:shadow-card-hover"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#946F38]">
+                              Embalagem
+                            </p>
+                            <p className="mt-0.5 text-sm font-semibold leading-snug text-[#1A2E4C]">
+                              {opt.embalagem}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            {opt.aPartirDe && (
+                              <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#946F38]">
+                                A partir de
+                              </span>
+                            )}
+                            <span className="font-serif text-xl font-semibold tabular-nums text-[#1A2E4C]">
+                              {formatCurrency(opt.preco)}
+                            </span>
+                            <span className="block text-[10px] text-[#52627A]">
+                              cada
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-dashed border-[#EAE0D0] pt-3">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Diminuir 5 unidades de ${opt.nome}`}
+                              onClick={() => updateBemCasado(opt.id, -5)}
+                              className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#52627A] transition hover:border-[#1A2E4C] hover:text-[#1A2E4C] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B5F]/60"
+                            >
+                              -5
+                            </button>
+                            <input
+                              key={qty}
+                              type="number"
+                              min={0}
+                              inputMode="numeric"
+                              aria-label={`Quantidade de ${opt.nome}`}
+                              value={qty}
+                              onChange={(e) =>
+                                setBemCasadoExact(opt.id, e.target.value)
+                              }
+                              className="animate-quantity-pop w-16 rounded-lg border border-[#E2D7C6] bg-[#FAF6F0] py-1.5 text-center text-sm font-bold tabular-nums text-[#1A2E4C] outline-none transition focus:border-[#1A2E4C] focus:bg-white focus:ring-2 focus:ring-[#C59B5F]/25"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Adicionar 5 unidades de ${opt.nome}`}
+                              onClick={() => updateBemCasado(opt.id, 5)}
+                              className="rounded-lg border border-[#E5DBCC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1A2E4C] transition hover:border-[#1A2E4C] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B5F]/60"
+                            >
+                              +5
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Adicionar 10 unidades de ${opt.nome}`}
+                              onClick={() => updateBemCasado(opt.id, 10)}
+                              className="rounded-lg bg-[#1A2E4C] px-2.5 py-1.5 text-xs font-semibold text-[#FAF6F0] transition hover:bg-[#122138] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B5F]/60"
+                            >
+                              +10
+                            </button>
+                          </div>
+
+                          <p
+                            className={`text-xs font-semibold tabular-nums transition-opacity duration-300 ${
+                              selected
+                                ? "text-[#946F38] opacity-100"
+                                : "text-[#52627A] opacity-60"
+                            }`}
+                            aria-live="polite"
+                          >
+                            {selected
+                              ? `${opt.aPartirDe ? "A partir de " : ""}${formatCurrency(qty * opt.preco)}`
+                              : "Sem unidades"}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
+              </section>
             );
           })}
         </div>

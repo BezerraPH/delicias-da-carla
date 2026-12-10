@@ -6,6 +6,8 @@ export interface BemCasadoOpcao {
   id: string;
   nome: string;
   labelCurto: string;
+  sabor: string;
+  embalagem: string;
   preco: number;
   aPartirDe: boolean;
 }
@@ -46,32 +48,40 @@ export const DEFAULT_SWEETS_CONFIG: SweetsMenuConfig = {
   },
   bemCasados: [
     {
-      id: "tradicional",
-      nome: "Bem-Casado Tradicional (Doce de Leite)",
-      labelCurto: "Tradicional (Doce de Leite)",
+      id: "tradicional-papel-crepom",
+      nome: "Bem-Casado Tradicional (Doce de Leite) — Papel Crepom e Fita de Cetim",
+      labelCurto: "Papel crepom e fita de cetim",
+      sabor: "Tradicional (Doce de Leite)",
+      embalagem: "Papel crepom e fita de cetim",
       preco: 5.5,
       aPartirDe: false,
     },
     {
-      id: "ninho_nutella_morango",
-      nome: "Bem-Casado Ninho com Nutella ou Geleia de Morango",
-      labelCurto: "Ninho com Nutella ou Geleia de Morango",
+      id: "tradicional-tecido",
+      nome: "Bem-Casado Tradicional (Doce de Leite) — Tecido e Fita de Cetim",
+      labelCurto: "Tecido e fita de cetim",
+      sabor: "Tradicional (Doce de Leite)",
+      embalagem: "Tecido e fita de cetim",
       preco: 7,
+      aPartirDe: true,
+    },
+    {
+      id: "ninho-papel-crepom",
+      nome: "Bem-Casado Ninho com Nutella ou Geleia de Morango — Papel Crepom",
+      labelCurto: "Papel crepom",
+      sabor: "Ninho com Nutella ou Geleia de Morango",
+      embalagem: "Papel crepom",
+      preco: 10,
       aPartirDe: false,
     },
     {
-      id: "papel_crepom",
-      nome: "Bem-Casado Embalado no Papel Crepom",
-      labelCurto: "Embalado no papel crepom",
+      id: "ninho-tecido",
+      nome: "Bem-Casado Ninho com Nutella ou Geleia de Morango — Tecido",
+      labelCurto: "Tecido",
+      sabor: "Ninho com Nutella ou Geleia de Morango",
+      embalagem: "Tecido",
       preco: 12,
-      aPartirDe: true,
-    },
-    {
-      id: "tecido",
-      nome: "Bem-Casado Embalado no Tecido",
-      labelCurto: "Embalado no tecido",
-      preco: 12,
-      aPartirDe: true,
+      aPartirDe: false,
     },
   ],
 };
@@ -84,6 +94,19 @@ export function parseSweetsFromConfigs(
 
   try {
     const parsed = JSON.parse(raw) as Partial<SweetsMenuConfig>;
+    const parsedBemCasados = Array.isArray(parsed.bemCasados)
+      ? parsed.bemCasados
+      : [];
+    const isLegacyBemCasadosConfig =
+      parsedBemCasados.length === 0 ||
+      parsedBemCasados.some(
+        (item) =>
+          item.id === "papel_crepom" ||
+          item.id === "tecido" ||
+          !item.sabor?.trim() ||
+          !item.embalagem?.trim()
+      );
+
     return {
       tradicionais: {
         precoCento:
@@ -108,16 +131,21 @@ export function parseSweetsFromConfigs(
           parsed.gourmet?.opcionalBicoTexto?.trim() ||
           DEFAULT_SWEETS_CONFIG.gourmet.opcionalBicoTexto,
       },
-      bemCasados:
-        Array.isArray(parsed.bemCasados) && parsed.bemCasados.length > 0
-          ? parsed.bemCasados.map((item, idx) => ({
-              id: item.id || `bc-${idx}`,
-              nome: item.nome || item.labelCurto || "Bem-Casado",
-              labelCurto: item.labelCurto || item.nome || "Bem-Casado",
-              preco: Number(item.preco) || 0,
-              aPartirDe: Boolean(item.aPartirDe),
-            }))
-          : DEFAULT_SWEETS_CONFIG.bemCasados,
+      // Configurações antigas tratavam sabor e embalagem como itens separados.
+      // Ao detectar esse formato, usamos a tabela atual por sabor + embalagem.
+      bemCasados: isLegacyBemCasadosConfig
+        ? DEFAULT_SWEETS_CONFIG.bemCasados
+        : parsedBemCasados.map((item, idx) => ({
+            id: item.id || `bc-${idx}`,
+            nome:
+              item.nome ||
+              `Bem-Casado ${item.sabor} — ${item.embalagem}`,
+            labelCurto: item.labelCurto || item.embalagem,
+            sabor: item.sabor || "Tradicional (Doce de Leite)",
+            embalagem: item.embalagem || item.labelCurto || "Embalagem especial",
+            preco: Number(item.preco) || 0,
+            aPartirDe: Boolean(item.aPartirDe),
+          })),
     };
   } catch {
     return DEFAULT_SWEETS_CONFIG;

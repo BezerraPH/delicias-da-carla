@@ -138,8 +138,10 @@ export function SweetsCatalogEditor() {
         ...prev.bemCasados,
         {
           id,
-          nome: "Bem-Casado Especial",
-          labelCurto: "Novo Bem-Casado",
+          nome: "Bem-Casado Especial — Nova Embalagem",
+          labelCurto: "Nova embalagem",
+          sabor: "Especial",
+          embalagem: "Nova embalagem",
           preco: 7,
           aPartirDe: false,
         },
@@ -396,21 +398,44 @@ ON configuracoes FOR INSERT TO authenticated WITH CHECK (true);`}
               key={item.id}
               className="grid grid-cols-1 items-center gap-3 rounded-xl border border-[#EFE7DB] bg-[#FAF6F0]/60 p-3 sm:grid-cols-12"
             >
-              <div className="sm:col-span-5">
+              <label className="block sm:col-span-3">
+                <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#52627A]">
+                  Sabor
+                </span>
                 <input
                   type="text"
-                  value={item.labelCurto}
-                  onChange={(e) =>
+                  value={item.sabor}
+                  onChange={(e) => {
+                    const sabor = e.target.value;
                     updateBemCasado(item.id, {
-                      labelCurto: e.target.value,
-                      nome: `Bem-Casado ${e.target.value}`,
-                    })
-                  }
+                      sabor,
+                      nome: `Bem-Casado ${sabor} — ${item.embalagem}`,
+                    });
+                  }}
                   className="w-full rounded-lg border border-[#E2D7C6] bg-white px-3 py-1.5 text-xs font-semibold text-[#1A2E4C]"
                 />
-              </div>
+              </label>
 
-              <div className="flex items-center gap-1.5 sm:col-span-3">
+              <label className="block sm:col-span-3">
+                <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[#52627A]">
+                  Embalagem
+                </span>
+                <input
+                  type="text"
+                  value={item.embalagem}
+                  onChange={(e) => {
+                    const embalagem = e.target.value;
+                    updateBemCasado(item.id, {
+                      embalagem,
+                      labelCurto: embalagem,
+                      nome: `Bem-Casado ${item.sabor} — ${embalagem}`,
+                    });
+                  }}
+                  className="w-full rounded-lg border border-[#E2D7C6] bg-white px-3 py-1.5 text-xs font-semibold text-[#1A2E4C]"
+                />
+              </label>
+
+              <div className="flex items-center gap-1.5 pt-4 sm:col-span-2">
                 <span className="text-xs text-[#52627A]">R$</span>
                 <input
                   type="number"
@@ -426,7 +451,7 @@ ON configuracoes FOR INSERT TO authenticated WITH CHECK (true);`}
                 />
               </div>
 
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#1A2E4C] sm:col-span-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 pt-4 text-xs text-[#1A2E4C] sm:col-span-3">
                 <input
                   type="checkbox"
                   checked={item.aPartirDe}
@@ -438,7 +463,7 @@ ON configuracoes FOR INSERT TO authenticated WITH CHECK (true);`}
                 &ldquo;A partir de&rdquo;
               </label>
 
-              <div className="flex justify-end sm:col-span-1">
+              <div className="flex justify-end pt-4 sm:col-span-1">
                 <button
                   type="button"
                   title="Remover opção"
