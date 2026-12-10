@@ -41,6 +41,60 @@ const STATUS_BADGE_STYLES: Record<StatusPedido, string> = {
   Cancelado: "bg-rose-100 text-rose-900 border-rose-200",
 };
 
+const TAXA_EXTRA_SUFFIX = " (taxa extra)";
+
+function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function isTopoPapelariaAdicional(add: PedidoAdicional): boolean {
+  const nome = normalizeText(add.nome);
+  return nome.includes("papelaria") || nome.includes("topo");
+}
+
+function getTaxaExtraInfo(pedido: Pedido): {
+  item: PedidoAdicional | null;
+  valorJaIncluido: number;
+  taxaAtual: number | null;
+} {
+  const item =
+    pedido.adicionais.find((add) =>
+      normalizeText(add.nome).includes("(taxa extra)")
+    ) ??
+    pedido.adicionais.find(isTopoPapelariaAdicional) ??
+    null;
+
+  if (!item) return { item: null, valorJaIncluido: 0, taxaAtual: null };
+
+  const isTaxaExtra = normalizeText(item.nome).includes("(taxa extra)");
+  const preco = Number(item.preco) || 0;
+  const valorJaIncluido =
+    item.tipo_cobranca === "fixo"
+      ? preco
+      : item.tipo_cobranca === "por_kg"
+        ? preco * pedido.peso_kg
+        : 0;
+
+  return {
+    item,
+    valorJaIncluido,
+    taxaAtual: isTaxaExtra ? preco : null,
+  };
+}
+
+function parseCurrencyInput(raw: string): number {
+  const cleaned = raw.replace(/[R$\s]/g, "").trim();
+  if (!cleaned) return 0;
+  const normalized = cleaned.includes(",")
+    ? cleaned.replace(/\./g, "").replace(",", ".")
+    : cleaned;
+  const parsed = Number.parseFloat(normalized);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
 export function SalesTab() {
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +114,11 @@ export function SalesTab() {
   >({});
   const [savingValorId, setSavingValorId] = useState<string | null>(null);
   const [savedValorId, setSavedValorId] = useState<string | null>(null);
+  const [taxaExtraDrafts, setTaxaExtraDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [savingTaxaId, setSavingTaxaId] = useState<string | null>(null);
+  const [savedTaxaId, setSavedTaxaId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -80,7 +139,15 @@ export function SalesTab() {
     const isDoces = pedido.produto === "Doces Gourmet & Bem-Casados";
     const addList =
       pedido.adicionais.length > 0
-        ? pedido.adicionais.map((a) => a.nome).join(", ")
+        ? pedido.adicionais
+            .map((a) =>
+              a.tipo_cobranca === "sob_consulta"
+                ? `${a.nome} (taxa a combinar)`
+                : a.tipo_cobranca === "fixo" && Number(a.preco) > 0
+                  ? `${a.nome} (+ ${formatCurrency(Number(a.preco))})`
+                  : a.nome
+            )
+            .join(", ")
         : "Nenhum";
 
     return [
@@ -95,9 +162,22 @@ export function SalesTab() {
         ? `• *Observações:* ${pedido.observacoes.trim()}`
         : null,
       `• *Valor ${pedido.valor_final !== null ? "Final" : "Estimado"}:* ${formatCurrency(effective)}`,
+      pedido.valor_final !== null
+        ? `• *Sinal de 50%:* ${formatCurrency(effective / 2)}`
+        : null,
     ]
       .filter(Boolean)
       .join("\n");
+  }
+
+  function buildClosingCopy(pedido: Pedido): string {
+    const effective = pedido.valor_final ?? pedido.valor_estimado;
+    const { taxaAtual } = getTaxaExtraInfo(pedido);
+    const taxaText =
+      taxaAtual !== null
+        ? `Consultei o topo de bolo em papelaria e a taxa extra ficou em *${formatCurrency(taxaAtual)}*. `
+        : "";
+    return `Olá, ${pedido.cliente_nome}! Tudo bem? ${taxaText}Com isso, o valor total do seu pedido (#${pedido.codigo_pedido}) é *${formatCurrency(effective)}* e o sinal de 50% para reservar a data é *${formatCurrency(effective / 2)}*. Assim que realizar o Pix, pode me enviar o comprovante por aqui! Qualquer dúvida, estou à disposição.`;
   }
 
   function buildDepositReminderCopy(pedido: Pedido): string {
@@ -116,6 +196,7 @@ export function SalesTab() {
       return {
         pedidos: [] as Pedido[],
         drafts: {} as Record<string, string>,
+        taxaDrafts: {} as Record<string, string>,
         error: `Erro ao carregar pedidos: ${fetchError.message}`,
       };
     }
@@ -134,11 +215,20 @@ export function SalesTab() {
     })) as Pedido[];
 
     const drafts: Record<string, string> = {};
+    const taxaDrafts: Record<string, string> = {};
     for (const p of parsed) {
       drafts[p.id] = p.valor_final !== null ? String(p.valor_final) : "";
+      const { taxaAtual } = getTaxaExtraInfo(p);
+      taxaDrafts[p.id] =
+        taxaAtual !== null ? String(taxaAtual).replace(".", ",") : "";
     }
 
-    return { pedidos: parsed, drafts, error: null as string | null };
+    return {
+      pedidos: parsed,
+      drafts,
+      taxaDrafts,
+      error: null as string | null,
+    };
   }
 
   async function fetchPedidos() {
@@ -150,6 +240,7 @@ export function SalesTab() {
     } else {
       setPedidos(result.pedidos);
       setValorFinalDrafts(result.drafts);
+      setTaxaExtraDrafts(result.taxaDrafts);
     }
     setLoading(false);
   }
@@ -163,6 +254,7 @@ export function SalesTab() {
       } else {
         setPedidos(result.pedidos);
         setValorFinalDrafts(result.drafts);
+        setTaxaExtraDrafts(result.taxaDrafts);
       }
       setLoading(false);
     });
@@ -291,6 +383,81 @@ export function SalesTab() {
     }
 
     setSavingValorId(null);
+  }
+
+  async function handleSaveTaxaExtra(pedido: Pedido) {
+    const taxa = parseCurrencyInput(taxaExtraDrafts[pedido.id] ?? "");
+    if (!Number.isFinite(taxa) || taxa <= 0) {
+      setError(
+        "Informe a taxa extra do topo em papelaria com um valor maior que zero (ex.: 30,00)."
+      );
+      return;
+    }
+
+    const taxaArredondada = Number(taxa.toFixed(2));
+    const { item, valorJaIncluido } = getTaxaExtraInfo(pedido);
+    const effective = pedido.valor_final ?? pedido.valor_estimado;
+    const novoValorFinal = Number(
+      (effective - valorJaIncluido + taxaArredondada).toFixed(2)
+    );
+
+    const baseNome = item
+      ? item.nome.replace(/\s*\(taxa extra\)\s*$/i, "").trim()
+      : "Topo de bolo em papelaria";
+    const taxaAdicional: PedidoAdicional = {
+      nome: `${baseNome}${TAXA_EXTRA_SUFFIX}`,
+      preco: taxaArredondada,
+      tipo_cobranca: "fixo",
+    };
+    const adicionais = item
+      ? pedido.adicionais.map((add) =>
+          add === item ? taxaAdicional : add
+        )
+      : [...pedido.adicionais, taxaAdicional];
+    const temItensSobConsulta = adicionais.some(
+      (add) => add.tipo_cobranca === "sob_consulta"
+    );
+
+    setSavingTaxaId(pedido.id);
+    setError(null);
+
+    const { error: updateError } = await supabase
+      .from("pedidos")
+      .update({
+        adicionais,
+        valor_final: novoValorFinal,
+        tem_itens_sob_consulta: temItensSobConsulta,
+      })
+      .eq("id", pedido.id);
+
+    if (updateError) {
+      setError(
+        `Não foi possível salvar a taxa extra: ${updateError.message}`
+      );
+    } else {
+      setPedidos((prev) =>
+        prev.map((p) =>
+          p.id === pedido.id
+            ? {
+                ...p,
+                adicionais,
+                valor_final: novoValorFinal,
+                tem_itens_sob_consulta: temItensSobConsulta,
+              }
+            : p
+        )
+      );
+      setValorFinalDrafts((prev) => ({
+        ...prev,
+        [pedido.id]: String(novoValorFinal),
+      }));
+      setSavedTaxaId(pedido.id);
+      setTimeout(() => {
+        setSavedTaxaId((cur) => (cur === pedido.id ? null : cur));
+      }, 2000);
+    }
+
+    setSavingTaxaId(null);
   }
 
   async function handleDeletePedido(pedido: Pedido) {
@@ -491,6 +658,16 @@ export function SalesTab() {
           {filteredPedidos.map((pedido) => {
             const isExpanded = expandedId === pedido.id;
             const effectiveValue = pedido.valor_final ?? pedido.valor_estimado;
+            const taxaInfo = getTaxaExtraInfo(pedido);
+            const showTaxaExtra =
+              pedido.tem_itens_sob_consulta || taxaInfo.item !== null;
+            const taxaDraftValue = parseCurrencyInput(
+              taxaExtraDrafts[pedido.id] ?? ""
+            );
+            const taxaPreviewTotal =
+              Number.isFinite(taxaDraftValue) && taxaDraftValue > 0
+                ? effectiveValue - taxaInfo.valorJaIncluido + taxaDraftValue
+                : null;
 
             return (
               <div
@@ -682,6 +859,74 @@ export function SalesTab() {
                             </span>
                           </div>
 
+                          {showTaxaExtra && (
+                            <div className="rounded-xl border border-[#DFC79F] bg-[#FAF6F0] p-3">
+                              <label
+                                htmlFor={`taxa-extra-${pedido.id}`}
+                                className="mb-1 block text-xs font-semibold text-[#1A2E4C]"
+                              >
+                                Taxa extra do topo em papelaria (R$)
+                              </label>
+                              <p className="mb-2 text-[11px] leading-relaxed text-[#4A5B75]">
+                                Depois de consultar o valor do topo, informe
+                                aqui o valor que será repassado ao cliente.
+                                Ele entra no total do pedido e no sinal de
+                                50%.
+                              </p>
+                              <div className="flex gap-2">
+                                <div className="flex w-full items-center overflow-hidden rounded-xl border border-[#E8DFD1] bg-white focus-within:border-[#C59B5F]">
+                                  <span className="pl-3 text-xs font-bold text-[#9B753D]">
+                                    R$
+                                  </span>
+                                  <input
+                                    id={`taxa-extra-${pedido.id}`}
+                                    type="text"
+                                    inputMode="decimal"
+                                    autoComplete="off"
+                                    value={taxaExtraDrafts[pedido.id] ?? ""}
+                                    onChange={(e) =>
+                                      setTaxaExtraDrafts((prev) => ({
+                                        ...prev,
+                                        [pedido.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Ex.: 30,00"
+                                    className="w-full px-2 py-2 text-sm font-semibold tabular-nums text-[#1A2E4C] outline-none"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={savingTaxaId === pedido.id}
+                                  onClick={() =>
+                                    void handleSaveTaxaExtra(pedido)
+                                  }
+                                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#9B753D] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#856232] disabled:opacity-60"
+                                >
+                                  {savingTaxaId === pedido.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : savedTaxaId === pedido.id ? (
+                                    <>
+                                      <Check className="h-3.5 w-3.5" />
+                                      Salva
+                                    </>
+                                  ) : taxaInfo.taxaAtual !== null ? (
+                                    "Atualizar taxa"
+                                  ) : (
+                                    "Adicionar taxa"
+                                  )}
+                                </button>
+                              </div>
+                              {taxaPreviewTotal !== null && (
+                                <p className="mt-2 text-[11px] font-semibold tabular-nums text-[#1A2E4C]">
+                                  Total com a taxa:{" "}
+                                  {formatCurrency(taxaPreviewTotal)} • Sinal
+                                  de 50%:{" "}
+                                  {formatCurrency(taxaPreviewTotal / 2)}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
                           <div>
                             <label
                               htmlFor={`valor-final-${pedido.id}`}
@@ -763,6 +1008,29 @@ export function SalesTab() {
                               type="button"
                               onClick={() =>
                                 void copyToClipboard(
+                                  `fechamento-${pedido.id}`,
+                                  buildClosingCopy(pedido)
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C59B5F]/50 bg-[#EFE3CE]/60 px-3 py-1.5 text-xs font-semibold text-[#1A2E4C] transition hover:bg-[#EFE3CE]"
+                            >
+                              {copiedKey === `fechamento-${pedido.id}` ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                  Mensagem copiada!
+                                </>
+                              ) : (
+                                <>
+                                  <MessageCircle className="h-3.5 w-3.5 text-[#9B753D]" />
+                                  Copiar total + sinal 50%
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void copyToClipboard(
                                   `sinal-${pedido.id}`,
                                   buildDepositReminderCopy(pedido)
                                 )
@@ -783,6 +1051,12 @@ export function SalesTab() {
                             </button>
                           </div>
                         </div>
+
+                        <p className="text-[11px] leading-relaxed text-[#4A5B75]">
+                          O pedido fica como <strong>Pendente</strong> até o
+                          fechamento. Depois de receber o sinal, altere o
+                          status para <strong>Confirmado</strong>.
+                        </p>
 
                         <div className="flex justify-end border-t border-[#F3ECE1] pt-3">
                           <button

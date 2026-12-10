@@ -31,7 +31,7 @@ const FAQ_ITEMS = [
   {
     question: "O topo de bolo em papelaria entra no orçamento?",
     answer:
-      "Sim. Como o topo é feito sob encomenda, o valor depende do modelo. Se ele já foi orçado, informe o valor combinado no campo do topo em papelaria: ele entra no total e no sinal de 50%. Sem um valor informado, confirmamos o preço no atendimento.",
+      "Sim. Como o topo é feito sob encomenda, primeiro consultamos o valor do modelo escolhido. Depois, incluímos essa taxa extra no total do pedido e no sinal de 50%, e confirmamos o valor final com você pelo WhatsApp.",
   },
   {
     question: "Como conservar a torta e os doces até a festa?",

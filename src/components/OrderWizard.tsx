@@ -92,7 +92,6 @@ interface TortaDraft {
   selectedSaborId?: string;
   selectedCoberturaId: string;
   selectedAdicionaisIds: string[];
-  topoPapelariaValorInput?: string;
   comboSweets: SweetsSelectionState;
   clienteNome: string;
   tipoEntrega: TipoEntrega;
@@ -118,24 +117,6 @@ function getSubcategoriaOrder(sub: string): number {
 
 function getSaborLinha(sabor: OpcaoCatalogo): string {
   return sabor.subcategoria?.trim() || "Tradicional";
-}
-
-function isTopoPapelaria(item: OpcaoCatalogo): boolean {
-  const texto = `${item.nome} ${item.descricao ?? ""}`
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-  return texto.includes("papelaria") || texto.includes("topo");
-}
-
-function parseCurrencyInput(raw: string): number {
-  const cleaned = raw.replace(/[R$\s]/g, "").trim();
-  if (!cleaned) return 0;
-  const normalized = cleaned.includes(",")
-    ? cleaned.replace(/\./g, "").replace(",", ".")
-    : cleaned;
-  const parsed = Number.parseFloat(normalized);
-  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
 export function OrderWizard() {
@@ -182,8 +163,6 @@ export function OrderWizard() {
   const [selectedAdicionaisIds, setSelectedAdicionaisIds] = useState<string[]>(
     () => readTortaDraft().selectedAdicionaisIds ?? []
   );
-  const [topoPapelariaValorInput, setTopoPapelariaValorInput] =
-    useState<string>(() => readTortaDraft().topoPapelariaValorInput ?? "");
   const [showComboSweets, setShowComboSweets] = useState(false);
   const [comboSweets, setComboSweets] = useState<SweetsSelectionState>(() =>
     normalizeSweetsSelection(readTortaDraft().comboSweets)
@@ -214,7 +193,6 @@ export function OrderWizard() {
         selectedSaborIds,
         selectedCoberturaId,
         selectedAdicionaisIds,
-        topoPapelariaValorInput,
         comboSweets,
         clienteNome,
         tipoEntrega,
@@ -233,7 +211,6 @@ export function OrderWizard() {
     selectedSaborIds,
     selectedCoberturaId,
     selectedAdicionaisIds,
-    topoPapelariaValorInput,
     comboSweets,
     clienteNome,
     tipoEntrega,
@@ -421,17 +398,6 @@ export function OrderWizard() {
   const selectedSaborLinha = selectedSabores[0]
     ? getSaborLinha(selectedSabores[0])
     : null;
-  const selectedTopoPapelaria =
-    selectedAdicionais.find(isTopoPapelaria) ?? null;
-  const topoPapelariaValor = parseCurrencyInput(topoPapelariaValorInput);
-  const hasTopoPapelariaValor =
-    Boolean(selectedTopoPapelaria) &&
-    Number.isFinite(topoPapelariaValor) &&
-    topoPapelariaValor > 0;
-  const topoPapelariaValorInvalido =
-    Boolean(selectedTopoPapelaria) &&
-    topoPapelariaValorInput.trim() !== "" &&
-    !hasTopoPapelariaValor;
 
   // Available subcategorias for quick mobile filter pills
   const availableLinhas = useMemo(() => {
@@ -523,15 +489,7 @@ export function OrderWizard() {
     let temItensSobConsulta = false;
 
     for (const add of selectedAdicionais) {
-      if (
-        selectedTopoPapelaria?.id === add.id &&
-        Number.isFinite(topoPapelariaValor) &&
-        topoPapelariaValor > 0
-      ) {
-        // Valor já orçado do topo em papelaria: entra no total (e,
-        // consequentemente, no sinal de 50%).
-        extraAdicionais += topoPapelariaValor;
-      } else if (add.tipo_cobranca === "fixo") {
+      if (add.tipo_cobranca === "fixo") {
         extraAdicionais += add.preco;
       } else if (add.tipo_cobranca === "por_kg") {
         extraAdicionais += add.preco * validWeight;
@@ -573,8 +531,6 @@ export function OrderWizard() {
     selectedSabores,
     selectedCobertura,
     selectedAdicionais,
-    selectedTopoPapelaria,
-    topoPapelariaValor,
     comboSweetsSummary,
   ]);
 
@@ -593,7 +549,7 @@ export function OrderWizard() {
           new Set(selectedSabores.map(getSaborLinha)).size <= 1
         );
       case 4:
-        return !topoPapelariaValorInvalido;
+        return true;
       case 5:
         return Boolean(clienteNome.trim()) && Boolean(dataEntrega.trim());
       default:
@@ -656,11 +612,6 @@ export function OrderWizard() {
   }
 
   function toggleAdicional(id: string) {
-    const item = adicionais.find((add) => add.id === id);
-    const isRemoving = selectedAdicionaisIds.includes(id);
-    if (isRemoving && item && isTopoPapelaria(item)) {
-      setTopoPapelariaValorInput("");
-    }
     setSelectedAdicionaisIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
@@ -686,7 +637,6 @@ export function OrderWizard() {
     setSelectedMassaId("");
     setSelectedSaborIds([]);
     setSelectedAdicionaisIds([]);
-    setTopoPapelariaValorInput("");
     setShowComboSweets(false);
     setComboSweets(EMPTY_SWEETS_SELECTION);
     setClienteNome("");
@@ -728,13 +678,6 @@ export function OrderWizard() {
       return;
     }
 
-    if (topoPapelariaValorInvalido) {
-      setSubmitError(
-        "Informe um valor válido para o topo de bolo em papelaria ou deixe o campo em branco."
-      );
-      return;
-    }
-
     if (!clienteNome.trim()) {
       setSubmitError("Informe seu nome para registrarmos a encomenda.");
       return;
@@ -751,19 +694,11 @@ export function OrderWizard() {
 
     try {
       const adicionaisPayload: PedidoAdicional[] = [
-        ...selectedAdicionais.map((item) =>
-          selectedTopoPapelaria?.id === item.id && hasTopoPapelariaValor
-            ? {
-                nome: item.nome,
-                preco: Number(topoPapelariaValor.toFixed(2)),
-                tipo_cobranca: "fixo" as const,
-              }
-            : {
-                nome: item.nome,
-                preco: item.preco,
-                tipo_cobranca: item.tipo_cobranca,
-              }
-        ),
+        ...selectedAdicionais.map((item) => ({
+          nome: item.nome,
+          preco: item.preco,
+          tipo_cobranca: item.tipo_cobranca,
+        })),
         ...comboSweetsSummary.lines.map((line) => ({
           nome: line.detail ? `${line.label} (${line.detail})` : line.label,
           preco: Number(line.subtotal.toFixed(2)),
@@ -953,15 +888,9 @@ export function OrderWizard() {
               >
                 <span className="text-[#1A2E4C]">{add.nome}</span>
                 <span className="shrink-0 font-semibold text-[#946F38]">
-                  {selectedTopoPapelaria?.id === add.id &&
-                  hasTopoPapelariaValor
-                    ? `+ ${formatCurrency(topoPapelariaValor)}`
-                    : add.tipo_cobranca === "sob_consulta"
-                      ? "A combinar"
-                      : formatTipoCobrancaBadge(
-                          add.preco,
-                          add.tipo_cobranca
-                        )}
+                  {add.tipo_cobranca === "sob_consulta"
+                    ? "A combinar"
+                    : formatTipoCobrancaBadge(add.preco, add.tipo_cobranca)}
                 </span>
               </div>
             ))}
@@ -1834,12 +1763,8 @@ export function OrderWizard() {
                           const checked = selectedAdicionaisIds.includes(
                             add.id
                           );
-                          const hasCustomTopoValor =
-                            selectedTopoPapelaria?.id === add.id &&
-                            hasTopoPapelariaValor;
                           const isSobConsulta =
-                            add.tipo_cobranca === "sob_consulta" &&
-                            !hasCustomTopoValor;
+                            add.tipo_cobranca === "sob_consulta";
 
                           return (
                             <button
@@ -1881,68 +1806,16 @@ export function OrderWizard() {
                                     : "text-[#1A2E4C]"
                                 }`}
                               >
-                                {hasCustomTopoValor
-                                  ? `+ ${formatCurrency(topoPapelariaValor)}`
-                                  : isSobConsulta
-                                    ? "Taxa a combinar"
-                                    : formatTipoCobrancaBadge(
-                                        add.preco,
-                                        add.tipo_cobranca
-                                      )}
+                                {isSobConsulta
+                                  ? "Taxa a combinar"
+                                  : formatTipoCobrancaBadge(
+                                      add.preco,
+                                      add.tipo_cobranca
+                                    )}
                               </span>
                             </button>
                           );
                         })}
-                      </div>
-                    )}
-
-                    {selectedTopoPapelaria && (
-                      <div className="mt-3.5 rounded-xl border border-[#DFC79F] bg-[#FAF6F0] p-4">
-                        <label
-                          htmlFor="topo-papelaria-valor"
-                          className="text-xs font-bold uppercase tracking-[0.14em] text-[#946F38]"
-                        >
-                          Valor do topo de bolo em papelaria
-                        </label>
-                        <div className="mt-2 flex items-center gap-2">
-                          <span className="text-sm font-semibold text-[#52627A]">
-                            R$
-                          </span>
-                          <input
-                            id="topo-papelaria-valor"
-                            type="text"
-                            inputMode="decimal"
-                            placeholder="Ex.: 30,00"
-                            value={topoPapelariaValorInput}
-                            onChange={(e) =>
-                              setTopoPapelariaValorInput(e.target.value)
-                            }
-                            aria-invalid={topoPapelariaValorInvalido}
-                            className={`w-full max-w-[180px] rounded-lg border bg-white px-3 py-2 text-sm font-semibold tabular-nums text-[#1A2E4C] outline-none transition focus:border-[#C59B5F] ${
-                              topoPapelariaValorInvalido
-                                ? "border-red-400"
-                                : "border-[#DFD2BE]"
-                            }`}
-                          />
-                          {hasTopoPapelariaValor && (
-                            <span className="text-xs font-semibold tabular-nums text-[#946F38]">
-                              + {formatCurrency(topoPapelariaValor)} no total
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-2 text-xs leading-relaxed text-[#52627A]">
-                          Se o topo já foi orçado, informe o valor combinado.
-                          Ele entra no total do pedido e no sinal de 50%. Se
-                          deixar em branco, vale a condição cadastrada para
-                          esse adicional (preço fixo ou valor a confirmar no
-                          atendimento).
-                        </p>
-                        {topoPapelariaValorInvalido && (
-                          <p className="mt-1.5 text-xs font-semibold text-red-600">
-                            Informe um valor válido maior que zero, ou apague
-                            o campo.
-                          </p>
-                        )}
                       </div>
                     )}
                   </div>
