@@ -26,7 +26,12 @@ const FAQ_ITEMS = [
   {
     question: "Posso escolher mais de um sabor?",
     answer:
-      "Sim. Em cada cento de doces, você pode escolher até 2 sabores. Nas tortas a partir de 3 kg, também é possível escolher até 2 sabores de recheio; abaixo de 3 kg, é 1 sabor.",
+      "Sim. Em cada cento de doces, você pode escolher até 2 sabores. Nas tortas a partir de 3 kg, também é possível escolher até 2 sabores de recheio, desde que sejam da mesma linha; abaixo de 3 kg, é 1 sabor.",
+  },
+  {
+    question: "O topo de bolo em papelaria entra no orçamento?",
+    answer:
+      "Sim. Como o topo é feito sob encomenda, o valor depende do modelo. Se ele já foi orçado, informe o valor combinado no campo do topo em papelaria: ele entra no total e no sinal de 50%. Sem um valor informado, confirmamos o preço no atendimento.",
   },
   {
     question: "Como conservar a torta e os doces até a festa?",
