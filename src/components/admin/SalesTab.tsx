@@ -85,6 +85,27 @@ function getTaxaExtraInfo(pedido: Pedido): {
   };
 }
 
+type TaxaTopoCategoria = "simples" | "luxo";
+
+const TAXA_TOPO_PRESETS: {
+  categoria: TaxaTopoCategoria;
+  label: string;
+  valor: number;
+}[] = [
+  { categoria: "simples", label: "Topo 3D simples", valor: 30 },
+  { categoria: "luxo", label: "Topo 3D luxo", valor: 35 },
+];
+
+function getTaxaCategoria(
+  item: PedidoAdicional | null
+): TaxaTopoCategoria | null {
+  if (!item) return null;
+  const nome = normalizeText(item.nome);
+  if (nome.includes("luxo")) return "luxo";
+  if (nome.includes("simples")) return "simples";
+  return null;
+}
+
 function parseCurrencyInput(raw: string): number {
   const cleaned = raw.replace(/[R$\s]/g, "").trim();
   if (!cleaned) return 0;
@@ -119,6 +140,9 @@ export function SalesTab() {
   >({});
   const [savingTaxaId, setSavingTaxaId] = useState<string | null>(null);
   const [savedTaxaId, setSavedTaxaId] = useState<string | null>(null);
+  const [taxaCategoriaDrafts, setTaxaCategoriaDrafts] = useState<
+    Record<string, TaxaTopoCategoria>
+  >({});
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -401,9 +425,13 @@ export function SalesTab() {
       (effective - valorJaIncluido + taxaArredondada).toFixed(2)
     );
 
-    const baseNome = item
-      ? item.nome.replace(/\s*\(taxa extra\)\s*$/i, "").trim()
-      : "Topo de bolo em papelaria";
+    const categoria =
+      taxaCategoriaDrafts[pedido.id] ?? getTaxaCategoria(item);
+    const baseNome = categoria
+      ? `Topo 3D ${categoria} em papelaria`
+      : item
+        ? item.nome.replace(/\s*\(taxa extra\)\s*$/i, "").trim()
+        : "Topo de bolo em papelaria";
     const taxaAdicional: PedidoAdicional = {
       nome: `${baseNome}${TAXA_EXTRA_SUFFIX}`,
       preco: taxaArredondada,
@@ -668,6 +696,9 @@ export function SalesTab() {
               Number.isFinite(taxaDraftValue) && taxaDraftValue > 0
                 ? effectiveValue - taxaInfo.valorJaIncluido + taxaDraftValue
                 : null;
+            const taxaCategoria =
+              taxaCategoriaDrafts[pedido.id] ??
+              getTaxaCategoria(taxaInfo.item);
 
             return (
               <div
@@ -872,6 +903,42 @@ export function SalesTab() {
                                 aqui o valor que será repassado ao cliente.
                                 Ele entra no total do pedido e no sinal de
                                 50%.
+                              </p>
+                              <div className="mb-2 flex flex-wrap gap-1.5">
+                                {TAXA_TOPO_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset.categoria}
+                                    type="button"
+                                    aria-pressed={
+                                      taxaCategoria === preset.categoria
+                                    }
+                                    onClick={() => {
+                                      setTaxaCategoriaDrafts((prev) => ({
+                                        ...prev,
+                                        [pedido.id]: preset.categoria,
+                                      }));
+                                      setTaxaExtraDrafts((prev) => ({
+                                        ...prev,
+                                        [pedido.id]: String(
+                                          preset.valor
+                                        ).replace(".", ","),
+                                      }));
+                                    }}
+                                    className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                                      taxaCategoria === preset.categoria
+                                        ? "bg-[#1A2E4C] text-[#FAF6F0]"
+                                        : "border border-[#DFC79F] bg-white text-[#1A2E4C] hover:border-[#9B753D]"
+                                    }`}
+                                  >
+                                    {preset.label} —{" "}
+                                    {formatCurrency(preset.valor)}
+                                  </button>
+                                ))}
+                              </div>
+                              <p className="mb-2 text-[11px] text-[#4A5B75]">
+                                Valores de referência do repasse. Ajuste no
+                                campo abaixo se houver entrega/moto ou outro
+                                custo.
                               </p>
                               <div className="flex gap-2">
                                 <div className="flex w-full items-center overflow-hidden rounded-xl border border-[#E8DFD1] bg-white focus-within:border-[#C59B5F]">
