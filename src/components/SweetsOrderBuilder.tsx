@@ -18,6 +18,8 @@ import {
   computeSweetsSummary,
   DEFAULT_SWEETS_CONFIG,
   EMPTY_SWEETS_SELECTION,
+  MAX_SABORES_POR_CENTO,
+  normalizeSweetsSelection,
   type SweetsMenuConfig,
   type SweetsSelectionState,
 } from "@/lib/sweets";
@@ -49,6 +51,9 @@ export function SweetsSelectorPanels({
   function toggleTradicionalSabor(sabor: string) {
     onChange((prev) => {
       const exists = prev.saboresTradicionais.includes(sabor);
+      if (!exists && prev.saboresTradicionais.length >= MAX_SABORES_POR_CENTO) {
+        return prev;
+      }
       const nextSabores = exists
         ? prev.saboresTradicionais.filter((s) => s !== sabor)
         : [...prev.saboresTradicionais, sabor];
@@ -63,6 +68,9 @@ export function SweetsSelectorPanels({
   function toggleGourmetSabor(sabor: string) {
     onChange((prev) => {
       const exists = prev.saboresGourmet.includes(sabor);
+      if (!exists && prev.saboresGourmet.length >= MAX_SABORES_POR_CENTO) {
+        return prev;
+      }
       const nextSabores = exists
         ? prev.saboresGourmet.filter((s) => s !== sabor)
         : [...prev.saboresGourmet, sabor];
@@ -169,21 +177,34 @@ export function SweetsSelectorPanels({
         </div>
 
         <div className="mt-3.5">
-          <p className="mb-2 text-xs font-medium text-[#52627A]">
-            Sabores disponíveis:
-          </p>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-[#52627A]">
+              Escolha até {MAX_SABORES_POR_CENTO} sabores por cento:
+            </p>
+            <span className="text-[11px] font-semibold tabular-nums text-[#946F38]">
+              {selection.saboresTradicionais.length}/{MAX_SABORES_POR_CENTO}{" "}
+              selecionado(s)
+            </span>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {config.tradicionais.sabores.map((sabor) => {
               const active = selection.saboresTradicionais.includes(sabor);
+              const disabled =
+                !active &&
+                selection.saboresTradicionais.length >= MAX_SABORES_POR_CENTO;
               return (
                 <button
                   key={sabor}
                   type="button"
+                  aria-pressed={active}
+                  disabled={disabled}
                   onClick={() => toggleTradicionalSabor(sabor)}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
                     active
                       ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
-                      : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
+                      : disabled
+                        ? "cursor-not-allowed border-[#E5DBCC] bg-[#F7F1E8] text-[#9AA3B2] opacity-60"
+                        : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
                   }`}
                 >
                   {active && <Check className="h-3 w-3 text-[#E8CFA6]" />}
@@ -248,21 +269,34 @@ export function SweetsSelectorPanels({
 
         <div className="mt-3.5 space-y-3.5">
           <div>
-            <p className="mb-2 text-xs font-medium text-[#52627A]">
-              Sabores gourmet:
-            </p>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-[#52627A]">
+                Escolha até {MAX_SABORES_POR_CENTO} sabores gourmet por cento:
+              </p>
+              <span className="text-[11px] font-semibold tabular-nums text-[#946F38]">
+                {selection.saboresGourmet.length}/{MAX_SABORES_POR_CENTO}{" "}
+                selecionado(s)
+              </span>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {config.gourmet.sabores.map((sabor) => {
                 const active = selection.saboresGourmet.includes(sabor);
+                const disabled =
+                  !active &&
+                  selection.saboresGourmet.length >= MAX_SABORES_POR_CENTO;
                 return (
                   <button
                     key={sabor}
                     type="button"
+                    aria-pressed={active}
+                    disabled={disabled}
                     onClick={() => toggleGourmetSabor(sabor)}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
                       active
                         ? "border-[#1A2E4C] bg-[#1A2E4C] text-[#FAF6F0]"
-                        : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
+                        : disabled
+                          ? "cursor-not-allowed border-[#E5DBCC] bg-[#F7F1E8] text-[#9AA3B2] opacity-60"
+                          : "border-[#E5DBCC] bg-white text-[#1A2E4C] hover:border-[#C59B5F]"
                     }`}
                   >
                     {active && <Check className="h-3 w-3 text-[#E8CFA6]" />}
@@ -475,7 +509,7 @@ export function SweetsOrderBuilder({
       const raw = window.localStorage.getItem(SWEETS_DRAFT_KEY);
       if (!raw) return EMPTY_SWEETS_SELECTION;
       const parsed = JSON.parse(raw) as { selection?: SweetsSelectionState };
-      return parsed.selection ?? EMPTY_SWEETS_SELECTION;
+      return normalizeSweetsSelection(parsed.selection);
     } catch {
       return EMPTY_SWEETS_SELECTION;
     }

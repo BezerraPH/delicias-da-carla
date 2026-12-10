@@ -24,6 +24,11 @@ const FAQ_ITEMS = [
       "Você pode retirar no local ou solicitar entrega via aplicativo (99, Uber Flash, entre outros), com a corrida por conta do cliente.",
   },
   {
+    question: "Posso escolher mais de um sabor?",
+    answer:
+      "Sim. Em cada cento de doces, você pode escolher até 2 sabores. Nas tortas a partir de 3 kg, também é possível escolher até 2 sabores de recheio; abaixo de 3 kg, é 1 sabor.",
+  },
+  {
     question: "Como conservar a torta e os doces até a festa?",
     answer:
       "Mantenha a torta sempre em geladeira até o momento de servir, preservando o frescor do recheio e o acabamento artesanal em chantilly.",

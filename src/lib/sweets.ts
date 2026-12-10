@@ -170,6 +170,36 @@ export const EMPTY_SWEETS_SELECTION: SweetsSelectionState = {
   bemCasadosQtd: {},
 };
 
+export const MAX_SABORES_POR_CENTO = 2;
+
+export function normalizeSweetsSelection(
+  selection?: Partial<SweetsSelectionState> | null
+): SweetsSelectionState {
+  if (!selection) return EMPTY_SWEETS_SELECTION;
+
+  return {
+    qtdTradicionais: Math.max(0, Number(selection.qtdTradicionais) || 0),
+    saboresTradicionais: Array.isArray(selection.saboresTradicionais)
+      ? [...new Set(selection.saboresTradicionais.filter(Boolean))].slice(
+          0,
+          MAX_SABORES_POR_CENTO
+        )
+      : [],
+    qtdGourmet: Math.max(0, Number(selection.qtdGourmet) || 0),
+    saboresGourmet: Array.isArray(selection.saboresGourmet)
+      ? [...new Set(selection.saboresGourmet.filter(Boolean))].slice(
+          0,
+          MAX_SABORES_POR_CENTO
+        )
+      : [],
+    comBicoEspecial: Boolean(selection.comBicoEspecial),
+    bemCasadosQtd:
+      selection.bemCasadosQtd && typeof selection.bemCasadosQtd === "object"
+        ? selection.bemCasadosQtd
+        : {},
+  };
+}
+
 export interface SweetsSummaryLine {
   label: string;
   detail?: string;
@@ -178,9 +208,10 @@ export interface SweetsSummaryLine {
 }
 
 export function computeSweetsSummary(
-  selection: SweetsSelectionState,
+  rawSelection: SweetsSelectionState,
   config: SweetsMenuConfig
 ) {
+  const selection = normalizeSweetsSelection(rawSelection);
   const lines: SweetsSummaryLine[] = [];
   let temSobConsulta = false;
 

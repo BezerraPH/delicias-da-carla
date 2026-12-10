@@ -42,6 +42,7 @@ import {
   computeSweetsSummary,
   DEFAULT_SWEETS_CONFIG,
   EMPTY_SWEETS_SELECTION,
+  normalizeSweetsSelection,
   parseSweetsFromConfigs,
   type SweetsMenuConfig,
   type SweetsSelectionState,
@@ -86,7 +87,9 @@ interface TortaDraft {
   pesoKg: number;
   pesoInput: string;
   selectedMassaId: string;
-  selectedSaborId: string;
+  selectedSaborIds: string[];
+  // Rascunhos antigos guardavam apenas um recheio.
+  selectedSaborId?: string;
   selectedCoberturaId: string;
   selectedAdicionaisIds: string[];
   comboSweets: SweetsSelectionState;
@@ -140,9 +143,14 @@ export function OrderWizard() {
   const [selectedMassaId, setSelectedMassaId] = useState<string>(
     () => readTortaDraft().selectedMassaId ?? ""
   );
-  const [selectedSaborId, setSelectedSaborId] = useState<string>(
-    () => readTortaDraft().selectedSaborId ?? ""
-  );
+  const [selectedSaborIds, setSelectedSaborIds] = useState<string[]>(() => {
+    const draft = readTortaDraft();
+    const ids =
+      draft.selectedSaborIds ??
+      (draft.selectedSaborId ? [draft.selectedSaborId] : []);
+    const maxRecheios = (draft.pesoKg ?? 1.5) >= 3 ? 2 : 1;
+    return [...new Set(ids.filter(Boolean))].slice(0, maxRecheios);
+  });
   const [saborSearch, setSaborSearch] = useState<string>("");
   const [saborLinhaFilter, setSaborLinhaFilter] = useState<string>("Todos");
   const [selectedCoberturaId, setSelectedCoberturaId] = useState<string>(
@@ -152,8 +160,8 @@ export function OrderWizard() {
     () => readTortaDraft().selectedAdicionaisIds ?? []
   );
   const [showComboSweets, setShowComboSweets] = useState(false);
-  const [comboSweets, setComboSweets] = useState<SweetsSelectionState>(
-    () => readTortaDraft().comboSweets ?? EMPTY_SWEETS_SELECTION
+  const [comboSweets, setComboSweets] = useState<SweetsSelectionState>(() =>
+    normalizeSweetsSelection(readTortaDraft().comboSweets)
   );
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -178,7 +186,7 @@ export function OrderWizard() {
         pesoKg,
         pesoInput,
         selectedMassaId,
-        selectedSaborId,
+        selectedSaborIds,
         selectedCoberturaId,
         selectedAdicionaisIds,
         comboSweets,
@@ -196,7 +204,7 @@ export function OrderWizard() {
     pesoKg,
     pesoInput,
     selectedMassaId,
-    selectedSaborId,
+    selectedSaborIds,
     selectedCoberturaId,
     selectedAdicionaisIds,
     comboSweets,
@@ -358,9 +366,14 @@ export function OrderWizard() {
     () => massas.find((m) => m.id === selectedMassaId) ?? null,
     [massas, selectedMassaId]
   );
-  const selectedSabor = useMemo(
-    () => sabores.find((s) => s.id === selectedSaborId) ?? null,
-    [sabores, selectedSaborId]
+  const maxRecheios = pesoKg >= 3 ? 2 : 1;
+  const selectedSabores = useMemo(
+    () =>
+      selectedSaborIds
+        .map((id) => sabores.find((s) => s.id === id))
+        .filter((s): s is OpcaoCatalogo => Boolean(s))
+        .slice(0, maxRecheios),
+    [sabores, selectedSaborIds, maxRecheios]
   );
   const selectedCobertura = useMemo(
     () =>
@@ -421,13 +434,20 @@ export function OrderWizard() {
   const pricing = useMemo(() => {
     const validWeight = pesoKg >= 1 ? pesoKg : 1;
 
-    const baseSabor = selectedSabor
-      ? selectedSabor.tipo_cobranca === "por_kg"
-        ? selectedSabor.preco * validWeight
-        : selectedSabor.tipo_cobranca === "fixo"
-          ? selectedSabor.preco
-          : 0
-      : 0;
+    // Com dois recheios, o valor estimado usa a média dos dois sabores,
+    // como se cada um ocupasse metade da torta.
+    const baseSabor =
+      selectedSabores.length > 0
+        ? selectedSabores.reduce((total, sabor) => {
+            if (sabor.tipo_cobranca === "por_kg") {
+              return total + sabor.preco * validWeight;
+            }
+            if (sabor.tipo_cobranca === "fixo") {
+              return total + sabor.preco;
+            }
+            return total;
+          }, 0) / selectedSabores.length
+        : 0;
 
     const extraProduto = selectedProduto
       ? selectedProduto.tipo_cobranca === "fixo"
@@ -469,7 +489,9 @@ export function OrderWizard() {
     if (
       selectedProduto?.tipo_cobranca === "sob_consulta" ||
       selectedMassa?.tipo_cobranca === "sob_consulta" ||
-      selectedSabor?.tipo_cobranca === "sob_consulta" ||
+      selectedSabores.some(
+        (sabor) => sabor.tipo_cobranca === "sob_consulta"
+      ) ||
       selectedCobertura?.tipo_cobranca === "sob_consulta" ||
       comboSweetsSummary.temSobConsulta
     ) {
@@ -494,7 +516,7 @@ export function OrderWizard() {
     pesoKg,
     selectedProduto,
     selectedMassa,
-    selectedSabor,
+    selectedSabores,
     selectedCobertura,
     selectedAdicionais,
     comboSweetsSummary,
@@ -509,7 +531,10 @@ export function OrderWizard() {
       case 2:
         return Boolean(selectedMassa);
       case 3:
-        return Boolean(selectedSabor);
+        return (
+          selectedSabores.length >= 1 &&
+          selectedSabores.length <= maxRecheios
+        );
       case 4:
         return true;
       case 5:
@@ -519,8 +544,15 @@ export function OrderWizard() {
     }
   }
 
+  function updatePeso(nextPesoKg: number) {
+    setPesoKg(nextPesoKg);
+    if (nextPesoKg < 3) {
+      setSelectedSaborIds((prev) => prev.slice(0, 1));
+    }
+  }
+
   function handleQuickWeight(w: number) {
-    setPesoKg(w);
+    updatePeso(w);
     setPesoInput(String(w));
   }
 
@@ -529,10 +561,25 @@ export function OrderWizard() {
     const normalized = raw.replace(",", ".").trim();
     const parsed = parseFloat(normalized);
     if (!Number.isNaN(parsed)) {
-      setPesoKg(parsed);
+      updatePeso(parsed);
     } else {
-      setPesoKg(0);
+      updatePeso(0);
     }
+  }
+
+  function toggleSabor(id: string) {
+    setSelectedSaborIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.filter((item) => item !== id);
+      }
+      if (maxRecheios === 1) {
+        return [id];
+      }
+      if (prev.length >= maxRecheios) {
+        return prev;
+      }
+      return [...prev, id];
+    });
   }
 
   function toggleAdicional(id: string) {
@@ -559,7 +606,7 @@ export function OrderWizard() {
     setPesoKg(1.5);
     setPesoInput("1.5");
     setSelectedMassaId("");
-    setSelectedSaborId("");
+    setSelectedSaborIds([]);
     setSelectedAdicionaisIds([]);
     setShowComboSweets(false);
     setComboSweets(EMPTY_SWEETS_SELECTION);
@@ -582,7 +629,13 @@ export function OrderWizard() {
     e.preventDefault();
     setSubmitError(null);
 
-    if (!selectedProduto || !selectedMassa || !selectedSabor || !isWeightValid) {
+    if (
+      !selectedProduto ||
+      !selectedMassa ||
+      selectedSabores.length === 0 ||
+      selectedSabores.length > maxRecheios ||
+      !isWeightValid
+    ) {
       setSubmitError(
         "Complete todas as etapas obrigatórias antes de enviar o pedido."
       );
@@ -631,7 +684,14 @@ export function OrderWizard() {
         selectedCobertura?.nome ??
         "Chantilly com acabamento artesanal e recheio generoso (Incluso)";
 
-      const categoriaSabor = selectedSabor.subcategoria?.trim() || "Tradicional";
+      const saborNome = selectedSabores.map((sabor) => sabor.nome).join(" + ");
+      const categoriaSabor = [
+        ...new Set(
+          selectedSabores.map(
+            (sabor) => sabor.subcategoria?.trim() || "Tradicional"
+          )
+        ),
+      ].join(" + ");
 
       const observacoesCompletas = [
         `Modalidade: ${tipoEntrega}`,
@@ -646,7 +706,7 @@ export function OrderWizard() {
         produto: selectedProduto.nome,
         peso_kg: Number(pesoKg.toFixed(2)),
         massa: selectedMassa.nome,
-        sabor: selectedSabor.nome,
+        sabor: saborNome,
         categoria_sabor: categoriaSabor,
         cobertura: coberturaNome,
         adicionais: adicionaisPayload,
@@ -686,7 +746,7 @@ export function OrderWizard() {
         produto: selectedProduto.nome,
         pesoKg: Number(pesoKg.toFixed(2)),
         massa: selectedMassa.nome,
-        sabor: selectedSabor.nome,
+        sabor: saborNome,
         categoriaSabor,
         cobertura: coberturaNome,
         adicionais: adicionaisPayload,
@@ -744,19 +804,28 @@ export function OrderWizard() {
       <div className="flex items-start justify-between gap-3 py-3">
         <dt className="text-[#52627A]">Recheio</dt>
         <dd className="text-right">
-          {selectedSabor ? (
-            <>
-              <span className="font-semibold text-[#1A2E4C]">
-                {selectedSabor.nome}
-              </span>
-              <span className="mt-0.5 block text-[11px] text-[#946F38]">
-                {selectedSabor.subcategoria || "Tradicional"} •{" "}
-                {formatTipoCobrancaBadge(
-                  selectedSabor.preco,
-                  selectedSabor.tipo_cobranca
-                )}
-              </span>
-            </>
+          {selectedSabores.length > 0 ? (
+            <span className="space-y-1.5">
+              {selectedSabores.map((sabor) => (
+                <span key={sabor.id} className="block">
+                  <span className="font-semibold text-[#1A2E4C]">
+                    {sabor.nome}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-[#946F38]">
+                    {sabor.subcategoria || "Tradicional"} •{" "}
+                    {formatTipoCobrancaBadge(
+                      sabor.preco,
+                      sabor.tipo_cobranca
+                    )}
+                  </span>
+                </span>
+              ))}
+              {selectedSabores.length === 2 && (
+                <span className="block text-[11px] text-[#52627A]">
+                  Valor estimado pela média dos dois recheios.
+                </span>
+              )}
+            </span>
           ) : (
             <span className="text-[#52627A]">—</span>
           )}
@@ -1141,13 +1210,13 @@ export function OrderWizard() {
                 Massa: {selectedMassa.nome}
               </button>
             )}
-            {selectedSabor && (
+            {selectedSabores.length > 0 && (
               <button
                 type="button"
                 onClick={() => goToStep(3)}
                 className="rounded-full border border-[#E2D7C6] bg-[#FFFDF9] px-3 py-1 text-xs font-semibold text-[#1A2E4C] transition hover:border-[#C59B5F]"
               >
-                {selectedSabor.nome}
+                {selectedSabores.map((sabor) => sabor.nome).join(" + ")}
               </button>
             )}
             {(selectedAdicionais.length > 0 || comboSweetsSummary.hasItems) && (
@@ -1410,7 +1479,14 @@ export function OrderWizard() {
                         <strong className="font-semibold text-[#1A2E4C]">
                           {formatWeight(pesoKg)}
                         </strong>
-                        .
+                        .{" "}
+                        {maxRecheios === 2
+                          ? "A partir de 3 kg, você pode escolher até 2 sabores de recheio."
+                          : "Para tortas abaixo de 3 kg, escolha 1 sabor de recheio. A partir de 3 kg, são até 2 sabores."}
+                      </p>
+                      <p className="mt-1 text-xs font-semibold tabular-nums text-[#946F38]">
+                        {selectedSabores.length}/{maxRecheios} recheio(s)
+                        selecionado(s)
                       </p>
                     </div>
 
@@ -1477,7 +1553,12 @@ export function OrderWizard() {
 
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                               {items.map((sabor) => {
-                                const selected = selectedSaborId === sabor.id;
+                                const selected = selectedSaborIds.includes(
+                                  sabor.id
+                                );
+                                const disabled =
+                                  !selected &&
+                                  selectedSabores.length >= maxRecheios;
                                 const subtotalForWeight =
                                   sabor.tipo_cobranca === "por_kg"
                                     ? sabor.preco * pesoKg
@@ -1487,11 +1568,15 @@ export function OrderWizard() {
                                   <button
                                     key={sabor.id}
                                     type="button"
-                                    onClick={() => setSelectedSaborId(sabor.id)}
+                                    aria-pressed={selected}
+                                    disabled={disabled}
+                                    onClick={() => toggleSabor(sabor.id)}
                                     className={`flex flex-col justify-between rounded-xl border p-4 text-left transition-all duration-200 ${
                                       selected
                                         ? "border-[#1A2E4C] bg-[#FAF6F0] shadow-card-hover"
-                                        : "border-[#EAE2D6] bg-white hover:border-[#C59B5F]"
+                                        : disabled
+                                          ? "cursor-not-allowed border-[#EAE2D6] bg-[#F7F1E8] opacity-60"
+                                          : "border-[#EAE2D6] bg-white hover:border-[#C59B5F]"
                                     }`}
                                   >
                                     <div>
